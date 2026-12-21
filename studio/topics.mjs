@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from './paths.mjs';
 import { fetchApifyDatasets } from './apify.mjs';
 
-const DATA_DIR = path.resolve('k:/reels/studio/data');
 const DB_PATH = path.join(DATA_DIR, 'topics_db.json');
 const CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
 

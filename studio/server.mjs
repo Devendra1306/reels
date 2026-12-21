@@ -495,7 +495,18 @@ function readJson(req) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+export async function handleRequest(req, res) {
+  try {
+    return await _handleRequestInner(req, res);
+  } catch (err) {
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+    }
+    return res.end(JSON.stringify({ error: err?.message || 'Internal server error' }));
+  }
+}
+
+async function _handleRequestInner(req, res) {
   const url = new URL(req.url, `http://localhost:${PORT}`);
 
   if (req.method === 'GET' && url.pathname === '/') {
@@ -811,7 +822,9 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end('Not found');
-});
+}
+
+const server = http.createServer(handleRequest);
 
 process.on('unhandledRejection', (err) => {
   console.error('[Server] Unhandled Rejection:', err?.message || err);
@@ -820,8 +833,10 @@ process.on('uncaughtException', (err) => {
   console.error('[Server] Uncaught Exception:', err?.message || err);
 });
 
-server.listen(PORT, () => {
-  const gw = getGeminiGateway();
-  console.log(`ManaContentBro Reel Studio running at http://localhost:${PORT}`);
-  console.log(`[GeminiGateway] Configured keys: ${gw.config.credentials.length} (${gw.config.credentials.map((c) => `${c.id}:${c.masked}`).join(', ')})`);
-});
+if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+  server.listen(PORT, () => {
+    const gw = getGeminiGateway();
+    console.log(`ManaContentBro Reel Studio running at http://localhost:${PORT}`);
+    console.log(`[GeminiGateway] Configured keys: ${gw.config.credentials.length} (${gw.config.credentials.map((c) => `${c.id}:${c.masked}`).join(', ')})`);
+  });
+}
