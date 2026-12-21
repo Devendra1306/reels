@@ -480,8 +480,9 @@ function readJson(req) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${PORT}`);
+export async function handleRequest(req, res) {
+  const host = req.headers?.host || `localhost:${PORT}`;
+  const url = new URL(req.url, `http://${host}`);
 
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -685,8 +686,11 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end('Not found');
-});
+}
 
-server.listen(PORT, () => {
-  console.log(`ManaContentBro Reel Studio running at http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  const server = http.createServer(handleRequest);
+  server.listen(PORT, () => {
+    console.log(`ManaContentBro Reel Studio running at http://localhost:${PORT}`);
+  });
+}

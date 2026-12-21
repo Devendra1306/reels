@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "outputDirectory": "studio/public",
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.mjs" },
+    { "source": "/out/(.*)", "destination": "/api/index.mjs" },
+    { "source": "/pixelfx/(.*)", "destination": "/api/index.mjs" },
+    { "source": "/rapier/(.*)", "destination": "/api/index.mjs" },
+    { "source": "/jobs/(.*)", "destination": "/api/index.mjs" }
+  ]
+}
