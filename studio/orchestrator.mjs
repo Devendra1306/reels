@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,9 +13,11 @@ import { isFictionalMode } from './story_quality.mjs';
 import { buildTopicAwareVisualStoryboard } from './visual_director.mjs';
 import { normalizeTenglishForTTS } from './tenglish_normalizer.mjs';
 import { buildWordAlignments } from './voice_alignment.mjs';
-import { generateVoice } from './tts/tts-gateway.mjs';
+import { generateVoice, getTtsHealth } from './tts/tts-gateway.mjs';
+import { probeAudioFile } from './tts/audio-utils.mjs';
 
 const execFileAsync = promisify(execFile);
+const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
 
 const JOBS_DB_PATH = path.join(DATA_DIR, 'jobs_db.json');
 
@@ -37,6 +40,9 @@ function persistJob(prod) {
     topic: prod.topic,
     research: prod.research,
     factCheck: prod.factCheck,
+    storyboard: prod.storyboard,
+    checkpoints: prod.checkpoints || {},
+    ctaLine: prod.ctaLine || '',
     visual: prod.visual,
     audio: prod.audio,
     timeline: prod.timeline,
@@ -49,11 +55,42 @@ function persistJob(prod) {
     error: prod.error,
     logs: prod.logs
   };
-  // Keep latest 50 jobs persisted
   const keys = Object.keys(db).slice(-50);
   const trimmed = {};
   for (const k of keys) trimmed[k] = db[k];
   fs.writeFileSync(JOBS_DB_PATH, JSON.stringify(trimmed, null, 2));
+}
+
+function resolveChromeLaunchOpts() {
+  const launchOpts = {
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu-sandbox']
+  };
+  const resolvedChrome = CHROME_EXECUTABLE_PATH || (process.platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe') ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '');
+  if (resolvedChrome) launchOpts.executablePath = resolvedChrome;
+  return launchOpts;
+}
+
+export async function runRenderPreflight({ checkTts = true } = {}) {
+  const { chromium } = await import('playwright-core');
+  const launchOpts = resolveChromeLaunchOpts();
+  const browser = await chromium.launch(launchOpts);
+  await browser.close();
+
+  await execFileAsync('ffmpeg', ['-version']);
+  await execFileAsync('ffprobe', ['-version']);
+
+  if (checkTts) {
+    const tts = await getTtsHealth();
+    if (!tts.ready) {
+      throw new Error(`Mithi Tiny TTS service not ready (${tts.mithiService?.error || 'offline'})`);
+    }
+  }
+  return {
+    browserReady: true,
+    ffmpegReady: true,
+    freeMemMb: Math.round(os.freemem() / (1024 * 1024))
+  };
 }
 
 export function getJob(jobId) {
@@ -89,6 +126,8 @@ export function createProductionRecord(jobId) {
     research: { claims: [], sources: [], epistemicType: 'general' },
     factCheck: { verifiedClaims: [], mythologyClaims: [], uncertainClaims: [], approvedClaims: [], passed: false },
     storyboard: { scenes: [] },
+    checkpoints: {},
+    ctaLine: '',
     visual: { lemoStyle: 'shadow-puppet', pixelfx: 'weather/fireflies', transition: 'zoom-punch', watermark: '@manacontentbro', visualBible: {} },
     audio: { provider: 'mithi-tiny', voice: 'satvik', language: 'te', sound: 'tanpura', sfx: 'whoosh-impact' },
     timeline: { totalDuration: 0, starts: [], ends: [], fps: 30, totalFrames: 0 },
@@ -121,6 +160,9 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
   };
 
   try {
+    await runRenderPreflight({ checkTts: true });
+    log('Preflight passed: Playwright Chromium, FFmpeg, FFprobe, and Mithi Tiny ready.');
+
     // STAGE 1: TOPIC DISCOVERY (if autoDiscover or empty topic)
     let topicTitle = (payload.topic || '').trim();
     let category = payload.category || 'ancient';
@@ -289,136 +331,12 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     const syncedVo = path.join(jobDir, `voiceover-synced.${ext}`);
     fs.writeFileSync(concatTxt, voFiles.map((f) => `file '${f.replace(/\\/g, '/')}'`).join('\n'));
     await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatTxt, '-c', 'copy', syncedVo]);
+    prod.checkpoints = { ...(prod.checkpoints || {}), storyboard_approved: true, voiceovers_generated: true, audio_validated: true, timeline_locked: true };
+    prod.ctaLine = payload.ctaLine || plan?.ctaLine || prod.ctaLine || '';
     log(`Master timeline locked: ${totalDuration}s (${totalFrames} frames @ 30fps).`);
     checkCancelled();
 
-    const wordAlignments = buildWordAlignments(scenes, starts, ends);
-
-    // STAGE 5: COMPOSING VISUALS & FRAME RENDERING
-    prod.status = 'composing_visuals';
-    const htmlPath = path.join(jobDir, 'index.html');
-    fs.writeFileSync(htmlPath, buildHtml({
-      watermark: prod.visual.watermark,
-      lemoStyle: prod.visual.lemoStyle,
-      transition: prod.visual.transition,
-      pixelfx: prod.visual.pixelfx,
-      physicsMode: payload.physicsMode || 'none',
-      layoutMode: payload.layoutMode || 'stage-presenter',
-      scenes,
-      scenePlans: scenes.map((s) => s.scenePlan).filter(Boolean),
-      visualScenes: prod.storyboard.visualScenes || [],
-      visualBible: prod.visual.visualBible || {},
-      wordAlignments,
-      ctaLine: payload.ctaLine || plan?.ctaLine || `Ilanti crazy What-If stories kosam @manacontentbro ni follow avvandi!`,
-      starts,
-      ends,
-      totalDuration
-    }));
-    prod.render.htmlUrl = `http://localhost:${port}/jobs/${jobId}/index.html`;
-
-    prod.status = 'rendering';
-    log(`Rendering ${totalFrames} frames via headless Chrome...`);
-    const launchOpts = {
-      headless: true,
-      args: ['--no-sandbox', '--disable-gpu-sandbox']
-    };
-    const resolvedChrome = CHROME_EXECUTABLE_PATH || (process.platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe') ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '');
-    if (resolvedChrome) launchOpts.executablePath = resolvedChrome;
-    const { chromium } = await import('playwright-core');
-    const browser = await chromium.launch(launchOpts);
-    try {
-      const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-      await page.goto(prod.render.htmlUrl, { waitUntil: 'networkidle' });
-      for (let i = 0; i < totalFrames; i++) {
-        checkCancelled();
-        await page.evaluate((sec) => (window.renderAtTime || window.__SET_TIME__)(sec), i / FPS);
-        await page.screenshot({ path: path.join(framesDir, `frame-${String(i).padStart(5, '0')}.png`), type: 'png' });
-        prod.frame = i + 1;
-        if (i % 30 === 0) persistJob(prod);
-      }
-    } finally {
-      await browser.close();
-    }
-    checkCancelled();
-
-    // Librosa audio mix + FFmpeg encode
-    const outName = `${sanitizeSlug(topicTitle)}-${Date.now().toString().slice(-4)}.mp4`;
-    const outPath = path.join(OUT_DIR, outName);
-    prod.render.outPath = outPath;
-
-    const bgmFile = path.join(SHOTCRAFT_BGM_DIR, `${prod.audio.sound}.mp3`);
-    const bgmArg = fs.existsSync(bgmFile) ? bgmFile : prod.audio.sound;
-    const mixedWav = path.join(jobDir, 'mixed-audio.wav');
-    const cutsArg = starts.slice(1).join(',');
-
-    log(`Mixing voiceover + Librosa RMS ducking + ${prod.audio.sfx} cut SFX...`);
-    await execFileAsync('python', [
-      path.join(STUDIO_DIR, 'audio_fx.py'),
-      '--vo', syncedVo,
-      '--cuts', cutsArg,
-      '--duration', String(totalDuration),
-      '--bgm', bgmArg,
-      '--sfx', prod.audio.sfx,
-      '--out', mixedWav
-    ]);
-
-    const encodeVideo = async () => {
-      await execFileAsync('ffmpeg', [
-        '-y',
-        '-framerate', String(FPS),
-        '-i', path.join(framesDir, 'frame-%05d.png'),
-        '-i', mixedWav,
-        '-af', 'loudnorm=I=-14:TP=-1.0:LRA=7',
-        '-map', '0:v',
-        '-map', '1:a',
-        '-c:v', 'libx264',
-        '-preset', 'medium',
-        '-crf', '18',
-        '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac',
-        '-b:a', '192k',
-        '-t', String(totalDuration),
-        outPath
-      ]);
-    };
-
-    await encodeVideo();
-
-    // STAGE 6: AUTOMATED QUALITY CONTROL GATE (with targeted retry)
-    prod.status = 'quality_check';
-    log('Running Automated Quality Control (QC) checks...');
-    let qc = await runQualityControl({
-      mp4Path: outPath,
-      expectedDuration: totalDuration,
-      expectedFrames: totalFrames,
-      actualFrames: prod.frame
-    });
-
-    if (!qc.passed) {
-      log(`QC failed (${qc.failedChecks.map((c) => c.name).join(', ')}), retrying encode stage...`);
-      await encodeVideo();
-      qc = await runQualityControl({
-        mp4Path: outPath,
-        expectedDuration: totalDuration,
-        expectedFrames: totalFrames,
-        actualFrames: prod.frame
-      });
-    }
-
-    prod.qualityCheck = qc;
-    if (!qc.passed) {
-      throw new Error(`QC gate failed: ${qc.failedChecks.map((c) => `${c.name} (${c.detail})`).join('; ')}`);
-    }
-
-    // Clean up temporary PNG frames on successful QC
-    fs.rmSync(framesDir, { recursive: true, force: true });
-
-    prod.status = 'completed';
-    prod.output = `/out/${outName}`;
-    prod.filename = outName;
-    markTopicPublished(topicTitle, outName);
-    log(`QC Passed! Completed ${outName}`);
-    persistJob(prod);
+    return await _renderAndEncodeStage({ prod, jobId, jobDir, framesDir, scenes, starts, ends, totalDuration, totalFrames, syncedVo, payload, buildHtml, port, log, checkCancelled });
   } catch (err) {
     if (!prod.cancelled) {
       prod.status = 'failed';
@@ -426,5 +344,202 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
       log(`Failed: ${prod.error}`);
     }
     persistJob(prod);
+  }
+}
+
+async function _renderAndEncodeStage({ prod, jobId, jobDir, framesDir, scenes, starts, ends, totalDuration, totalFrames, syncedVo, payload = {}, buildHtml, port, log, checkCancelled }) {
+  const FPS = 30;
+  const topicTitle = prod.topic?.title || 'reel';
+  const wordAlignments = buildWordAlignments(scenes, starts, ends);
+
+  prod.status = 'composing_visuals';
+  const htmlPath = path.join(jobDir, 'index.html');
+  fs.writeFileSync(htmlPath, buildHtml({
+    watermark: prod.visual.watermark || '@manacontentbro',
+    lemoStyle: prod.visual.lemoStyle || 'scifi-toon',
+    transition: prod.visual.transition || 'whip-slide',
+    pixelfx: prod.visual.pixelfx || 'weather/fireflies',
+    physicsMode: payload.physicsMode || 'none',
+    layoutMode: payload.layoutMode || 'stage-presenter',
+    scenes,
+    scenePlans: scenes.map((s) => s.scenePlan).filter(Boolean),
+    visualScenes: prod.storyboard.visualScenes || [],
+    visualBible: prod.visual.visualBible || {},
+    wordAlignments,
+    ctaLine: payload.ctaLine || prod.ctaLine || 'Ilanti crazy What-If stories kosam @manacontentbro ni follow avvandi!',
+    starts,
+    ends,
+    totalDuration
+  }));
+  prod.render.htmlUrl = `http://localhost:${port}/jobs/${jobId}/index.html`;
+
+  prod.status = 'rendering';
+  log(`Rendering ${totalFrames} frames via headless Chrome...`);
+  const launchOpts = resolveChromeLaunchOpts();
+  const { chromium } = await import('playwright-core');
+  const browser = await chromium.launch(launchOpts);
+  prod.checkpoints = { ...(prod.checkpoints || {}), browser_initialized: true };
+  persistJob(prod);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+    await page.goto(prod.render.htmlUrl, { waitUntil: 'networkidle' });
+    for (let i = 0; i < totalFrames; i++) {
+      checkCancelled();
+      await page.evaluate((sec) => (window.renderAtTime || window.__SET_TIME__)(sec), i / FPS);
+      await page.screenshot({ path: path.join(framesDir, `frame-${String(i).padStart(5, '0')}.png`), type: 'png' });
+      prod.frame = i + 1;
+      if (i % 30 === 0) persistJob(prod);
+    }
+    prod.checkpoints = { ...(prod.checkpoints || {}), frames_rendered: true };
+  } finally {
+    await browser.close();
+  }
+  checkCancelled();
+
+  const outName = `${sanitizeSlug(topicTitle)}-${Date.now().toString().slice(-4)}.mp4`;
+  const outPath = path.join(OUT_DIR, outName);
+  prod.render.outPath = outPath;
+
+  const bgmFile = path.join(SHOTCRAFT_BGM_DIR, `${prod.audio.sound}.mp3`);
+  const bgmArg = fs.existsSync(bgmFile) ? bgmFile : prod.audio.sound;
+  const mixedWav = path.join(jobDir, 'mixed-audio.wav');
+  const cutsArg = starts.slice(1).join(',');
+
+  log(`Mixing voiceover + Librosa RMS ducking + ${prod.audio.sfx} cut SFX...`);
+  await execFileAsync(PYTHON_BIN, [
+    path.join(STUDIO_DIR, 'audio_fx.py'),
+    '--vo', syncedVo,
+    '--cuts', cutsArg,
+    '--duration', String(totalDuration),
+    '--bgm', bgmArg,
+    '--sfx', prod.audio.sfx,
+    '--out', mixedWav
+  ]);
+
+  const encodeVideo = async () => {
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-framerate', String(FPS),
+      '-i', path.join(framesDir, 'frame-%05d.png'),
+      '-i', mixedWav,
+      '-af', 'loudnorm=I=-14:TP=-1.0:LRA=7',
+      '-map', '0:v',
+      '-map', '1:a',
+      '-c:v', 'libx264',
+      '-preset', 'medium',
+      '-crf', '18',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-t', String(totalDuration),
+      outPath
+    ]);
+  };
+
+  await encodeVideo();
+  prod.checkpoints = { ...(prod.checkpoints || {}), ffmpeg_encoded: true };
+
+  prod.status = 'quality_check';
+  log('Running Automated Quality Control (QC) checks...');
+  let qc = await runQualityControl({
+    mp4Path: outPath,
+    expectedDuration: totalDuration,
+    expectedFrames: totalFrames,
+    actualFrames: prod.frame
+  });
+
+  if (!qc.passed) {
+    log(`QC failed (${qc.failedChecks.map((c) => c.name).join(', ')}), retrying encode stage...`);
+    await encodeVideo();
+    qc = await runQualityControl({
+      mp4Path: outPath,
+      expectedDuration: totalDuration,
+      expectedFrames: totalFrames,
+      actualFrames: prod.frame
+    });
+  }
+
+  prod.qualityCheck = qc;
+  if (!qc.passed) {
+    throw new Error(`QC gate failed: ${qc.failedChecks.map((c) => `${c.name} (${c.detail})`).join('; ')}`);
+  }
+
+  fs.rmSync(framesDir, { recursive: true, force: true });
+
+  prod.status = 'completed';
+  prod.checkpoints = { ...(prod.checkpoints || {}), completed: true };
+  prod.output = `/out/${outName}`;
+  prod.filename = outName;
+  markTopicPublished(topicTitle, outName);
+  log(`QC Passed! Completed ${outName}`);
+  persistJob(prod);
+  return prod;
+}
+
+export async function resumeProductionPipeline({ jobId, buildHtml, port }) {
+  const existing = getJob(jobId);
+  if (!existing) throw new Error(`Job ${jobId} not found`);
+
+  const prod = {
+    ...existing,
+    status: 'queued',
+    cancelled: false,
+    error: '',
+    logs: [...(existing.logs || []), `[${new Date().toLocaleTimeString()}] Resuming job from checkpoint...`]
+  };
+  liveJobs.set(jobId, prod);
+
+  const jobDir = path.join(JOBS_DIR, jobId);
+  const framesDir = path.join(jobDir, 'frames');
+  fs.mkdirSync(framesDir, { recursive: true });
+
+  const log = (msg) => {
+    prod.logs.push(`[${new Date().toLocaleTimeString()}] ${msg}`);
+    persistJob(prod);
+  };
+  const checkCancelled = () => {
+    if (prod.cancelled) throw new Error('Production cancelled');
+  };
+
+  try {
+    await runRenderPreflight({ checkTts: false });
+    log('Resume preflight passed: Playwright Chromium, FFmpeg, FFprobe ready.');
+
+    const jobOutDir = path.join(OUT_DIR, jobId);
+    const sbPath = path.join(jobOutDir, 'storyboard.json');
+    if ((!prod.storyboard?.scenes?.length) && fs.existsSync(sbPath)) {
+      prod.storyboard = JSON.parse(fs.readFileSync(sbPath, 'utf8'));
+    }
+    const scenes = prod.storyboard?.scenes || [];
+    if (scenes.length !== 6) throw new Error('Cannot resume: valid 6-scene storyboard not found.');
+
+    const voOutDir = path.join(jobOutDir, 'voiceovers');
+    const voFiles = [];
+    for (let i = 0; i < scenes.length; i++) {
+      const f = path.join(voOutDir, `scene-0${i + 1}.wav`);
+      await probeAudioFile(f);
+      voFiles.push(f);
+    }
+
+    const syncedVo = path.join(jobDir, 'voiceover-synced.wav');
+    if (!fs.existsSync(syncedVo)) {
+      const concatTxt = path.join(jobDir, 'concat.txt');
+      fs.writeFileSync(concatTxt, voFiles.map((f) => `file '${f.replace(/\\/g, '/')}'`).join('\n'));
+      await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatTxt, '-c', 'copy', syncedVo]);
+    }
+
+    const { starts, ends, totalDuration, totalFrames } = prod.timeline;
+    if (!totalDuration || !totalFrames) throw new Error('Cannot resume: master timeline missing.');
+
+    log(`Reusing ${voFiles.length} validated Satvik WAVs and locked timeline (${totalDuration}s, ${totalFrames} frames).`);
+    return await _renderAndEncodeStage({ prod, jobId, jobDir, framesDir, scenes, starts, ends, totalDuration, totalFrames, syncedVo, payload: {}, buildHtml, port, log, checkCancelled });
+  } catch (err) {
+    if (!prod.cancelled) {
+      prod.status = 'failed';
+      prod.error = String(err.message || err);
+      log(`Resume failed: ${prod.error}`);
+    }
+    persistJob(prod);
+    throw err;
   }
 }

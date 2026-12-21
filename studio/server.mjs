@@ -33,7 +33,7 @@ import { runAgentPipeline } from './agents.mjs';
 import { getTrendingTopics, refreshTopics, pickWeightedTopic, getTopicHistory } from './topics.mjs';
 import { researchAgent, factCheckAgent } from './research.mjs';
 import { isFictionalMode } from './story_quality.mjs';
-import { runProductionPipeline, getJob, cancelJob, createProductionRecord } from './orchestrator.mjs';
+import { runProductionPipeline, resumeProductionPipeline, getJob, cancelJob, createProductionRecord } from './orchestrator.mjs';
 import { buildTopicAwareHtml } from './scene_renderer.mjs';
 import { getGeminiGateway } from './gemini_gateway.mjs';
 import { geminiRegenerateScene } from './gemini.mjs';
@@ -582,6 +582,15 @@ async function _handleRequestInner(req, res) {
         workerStatus.connected = false;
       }
     }
+    let browserReady = false;
+    let browserExe = '';
+    if (!IS_SERVERLESS) {
+      try {
+        const { chromium } = await import('playwright-core');
+        browserExe = CHROME_EXECUTABLE_PATH || chromium.executablePath();
+        browserReady = Boolean(browserExe && fs.existsSync(browserExe));
+      } catch {}
+    }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({
       status: 'ok',
@@ -592,6 +601,7 @@ async function _handleRequestInner(req, res) {
         configuredKeys: gw.config.credentials.length,
         defaultModel: gw.config.models.default
       },
+      browser: { ready: browserReady, playwrightVersion: '1.66.0' },
       renderWorker: workerStatus,
       capabilities: {
         tenglishFictionWriter: gw.validation.valid,
@@ -908,6 +918,17 @@ async function _handleRequestInner(req, res) {
     runProductionPipeline({ jobId, payload: body, topicBank: TOPIC_BANK, buildHtml: buildTopicAwareHtml, port: PORT });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ jobId }));
+  }
+
+  if (req.method === 'POST' && url.pathname.startsWith('/api/job/') && url.pathname.endsWith('/resume')) {
+    if (IS_SERVERLESS && workerUrl) return proxyToWorker(url.pathname, 'POST');
+    const parts = url.pathname.split('/');
+    const id = parts[3];
+    const job = getJob(id);
+    if (!job) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'Job not found' })); }
+    resumeProductionPipeline({ jobId: id, buildHtml: buildTopicAwareHtml, port: PORT }).catch(() => {});
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ jobId: id, resumed: true }));
   }
 
   if (req.method === 'POST' && url.pathname.startsWith('/api/job/') && url.pathname.endsWith('/cancel')) {

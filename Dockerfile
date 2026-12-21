@@ -1,11 +1,13 @@
-FROM mcr.microsoft.com/playwright:v1.52.0-noble
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
+    libsndfile1 \
     python3 \
     python3-pip \
+    && pip3 install --no-cache-dir --break-system-packages numpy soundfile librosa \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json* /app/

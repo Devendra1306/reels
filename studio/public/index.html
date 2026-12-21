@@ -512,6 +512,9 @@
           <button class="btn btn-primary" id="btn-render" style="flex:1; padding:13px;">
             🎬 Render 9:16 Animated MP4
           </button>
+          <button class="btn btn-secondary" id="btn-retry-render" style="display:none; padding:13px; color:var(--accent);">
+            🔄 Retry Rendering
+          </button>
           <button class="btn btn-secondary" id="btn-cancel" style="display:none; padding:13px; color:var(--danger);">
             ✖ Cancel
           </button>
@@ -864,9 +867,60 @@
     };
 
     let activeJobId = null;
+    let lastFailedJobId = null;
     document.getElementById('btn-cancel').onclick = async () => {
       if (!activeJobId) return;
       await fetch(`/api/job/${activeJobId}/cancel`, { method: 'POST' });
+    };
+
+    function startJobPolling(jobId) {
+      const btn = document.getElementById('btn-render');
+      const retryBtn = document.getElementById('btn-retry-render');
+      const cancelBtn = document.getElementById('btn-cancel');
+      const qcBox = document.getElementById('qc-box');
+      btn.disabled = true;
+      retryBtn.style.display = 'none';
+      cancelBtn.style.display = 'inline-flex';
+      activeJobId = jobId;
+      const timer = setInterval(async () => {
+        const job = await apiFetch(`/api/job/${jobId}`);
+        document.getElementById('status-pill').textContent = job.status;
+        document.getElementById('logs').innerHTML = (job.logs || []).join('<br/>');
+        if (job.totalFrames) {
+          document.getElementById('prog-fill').style.width = `${Math.round((job.frame / job.totalFrames) * 100)}%`;
+        }
+        if (['completed', 'done', 'failed', 'error', 'cancelled'].includes(job.status)) {
+          clearInterval(timer);
+          btn.disabled = false;
+          cancelBtn.style.display = 'none';
+          if (job.status === 'failed' || job.status === 'error') {
+            lastFailedJobId = jobId;
+            retryBtn.style.display = 'inline-flex';
+          }
+          activeJobId = null;
+          if (job.qualityCheck?.checks?.length) {
+            qcBox.style.display = 'block';
+            qcBox.style.color = job.qualityCheck.passed ? 'var(--good)' : 'var(--danger)';
+            qcBox.innerHTML = `<b>QC Gate (${job.qualityCheck.passed ? 'PASSED' : 'FAILED'}):</b> ` +
+              job.qualityCheck.checks.map(c => `${c.passed ? '✓' : '✗'} ${c.name} (${c.detail})`).join(' · ');
+          }
+          if (job.output) {
+            document.getElementById('prog-fill').style.width = '100%';
+            playVideo(job.output, job.filename);
+            loadGallery();
+          }
+        }
+      }, 1000);
+    }
+
+    document.getElementById('btn-retry-render').onclick = async () => {
+      if (!lastFailedJobId) return;
+      try {
+        await apiFetch(`/api/job/${lastFailedJobId}/resume`, { method: 'POST' });
+        startJobPolling(lastFailedJobId);
+      } catch (err) {
+        document.getElementById('logs').innerHTML += `<br/><span style="color:var(--danger);">Resume Error: ${err.message}</span>`;
+      }
     };
 
     document.getElementById('btn-render').onclick = async () => {
@@ -904,40 +958,12 @@
             watermark: document.getElementById('watermark').value
           })
         });
-        activeJobId = jobId;
+        startJobPolling(jobId);
       } catch (err) {
         btn.disabled = false;
         cancelBtn.style.display = 'none';
         document.getElementById('logs').innerHTML = `<span style="color:var(--danger);">Render Error: ${err.message}</span>`;
-        return;
       }
-      const jobId = activeJobId;
-      const timer = setInterval(async () => {
-        const jr = await fetch(`/api/job/${jobId}`);
-        const job = await jr.json();
-        document.getElementById('status-pill').textContent = job.status;
-        document.getElementById('logs').innerHTML = (job.logs || []).join('<br/>');
-        if (job.totalFrames) {
-          document.getElementById('prog-fill').style.width = `${Math.round((job.frame / job.totalFrames) * 100)}%`;
-        }
-        if (['completed', 'done', 'failed', 'error', 'cancelled'].includes(job.status)) {
-          clearInterval(timer);
-          btn.disabled = false;
-          cancelBtn.style.display = 'none';
-          activeJobId = null;
-          if (job.qualityCheck?.checks?.length) {
-            qcBox.style.display = 'block';
-            qcBox.style.color = job.qualityCheck.passed ? 'var(--good)' : 'var(--danger)';
-            qcBox.innerHTML = `<b>QC Gate (${job.qualityCheck.passed ? 'PASSED' : 'FAILED'}):</b> ` +
-              job.qualityCheck.checks.map(c => `${c.passed ? '✓' : '✗'} ${c.name} (${c.detail})`).join(' · ');
-          }
-          if (job.output) {
-            document.getElementById('prog-fill').style.width = '100%';
-            playVideo(job.output, job.filename);
-            loadGallery();
-          }
-        }
-      }, 1000);
     };
 
     // Live Multi-Gemini Gateway SSE Monitor
