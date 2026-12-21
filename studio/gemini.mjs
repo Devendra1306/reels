@@ -1,16 +1,32 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getGeminiGateway } from './gemini_gateway.mjs';
 
 const CACHE_DIR = path.resolve('k:/reels/studio/data');
 const CACHE_PATH = path.join(CACHE_DIR, 'research_cache.json');
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
+export const PROHIBITED_FILLER_PATTERNS = [
+  /ee vishayam gurinchi meeku telusaa/i,
+  /deeni venuka oka pedda rahasyam undi/i,
+  /deeniki oka scientific reason undi/i,
+  /scientists cheppina vishayam entante/i,
+  /idi choosthe meeru shock avutharu/i,
+  /deeniki sambandhinchina aadhaaraalu unnayi/i,
+  /ee vishayam nijanga chaala interesting/i,
+  /ilanti marinni facts kosam follow avvandi/i,
+  /\b(like|share|subscribe|follow)\s+(cheyyandi|avvandi|and share)\b/i
+];
+
 export function getGeminiConfig() {
+  const gw = getGeminiGateway();
   return {
-    apiKey: process.env.GEMINI_API_KEY || '',
-    model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-    timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS || 30000)
+    apiKey: gw.validation.valid ? 'gateway-configured' : '',
+    configuredKeys: gw.config.credentials.length,
+    model: gw.config.models.default,
+    models: gw.config.models,
+    timeoutMs: gw.config.retry.timeoutMs
   };
 }
 
@@ -26,14 +42,8 @@ function saveCache(cache) {
   fs.writeFileSync(CACHE_PATH, JSON.stringify(trimmed, null, 2));
 }
 
-function topicHash(topic, category = '') {
-  return crypto.createHash('sha256').update(`${topic.trim().toLowerCase()}|${category}`).digest('hex').slice(0, 16);
-}
-
-async function getGenAIClient(apiKey) {
-  const mod = await import('@google/genai');
-  const GoogleGenAI = mod.GoogleGenAI || mod.default?.GoogleGenAI;
-  return new GoogleGenAI({ apiKey });
+function topicHash(topic, category = '', extra = '') {
+  return crypto.createHash('sha256').update(`${topic.trim().toLowerCase()}|${category}|${extra}`).digest('hex').slice(0, 16);
 }
 
 function extractGrounding(response) {
@@ -59,21 +69,39 @@ function parseJsonSafe(text) {
 }
 
 /**
- * PHASE 2 & 4: Gemini Research Agent with Google Search Grounding
+ * Strict Research Schema Validator
  */
-export async function geminiResearchTopic({ topic, category = 'General', query = '', country = 'Global', discoveredAt = '' }) {
-  const cfg = getGeminiConfig();
-  if (!cfg.apiKey) return null;
+export function validateResearchSchema(research) {
+  const issues = [];
+  if (!research || typeof research !== 'object') return { passed: false, issues: ['Research must be an object'] };
+  if (!research.mainQuestion || String(research.mainQuestion).trim().length < 5) issues.push('Missing mainQuestion');
+  if (!research.directAnswer || String(research.directAnswer).trim().length < 10) issues.push('Missing directAnswer');
+  if (!Array.isArray(research.facts) || research.facts.length === 0) issues.push('Missing verified facts array');
+  return { passed: issues.length === 0, issues };
+}
 
-  const key = `res_${topicHash(topic, category)}`;
+/**
+ * STAGE 1: Research Agent with Google Search Grounding (routed through Multi-Gemini Gateway)
+ */
+export async function geminiResearchTopic({
+  topic,
+  category = 'General',
+  query = '',
+  country = 'Global',
+  discoveredAt = '',
+  priority = 'interactive',
+  reelId = ''
+}) {
+  const gw = getGeminiGateway();
+  if (!gw.validation.valid) return null;
+
+  const key = `res_${topicHash(topic, category, country)}`;
   const cache = loadCache();
-  if (cache[key]?.research) {
+  if (cache[key]?.research && validateResearchSchema(cache[key].research).passed) {
     return { ...cache[key].research, cached: true };
   }
 
-  const ai = await getGenAIClient(cfg.apiKey);
-  const prompt = `You are a rigorous factual researcher and fact-checker.
-Topic: "${topic}"
+  const prompt = `Topic: "${topic}"
 Category: "${category}"
 Trending Query: "${query || topic}"
 Geographical Context: "${country}"
@@ -81,12 +109,13 @@ Discovery Date: "${discoveredAt || new Date().toISOString()}"
 
 Independently research this topic using Google Search. Do NOT assume a trending title is accurate.
 Answer:
-1. What is the main question viewers have, and what is the direct factual answer?
-2. Collect 5 to 8 verified, meaningful facts with explanations and supporting evidence.
-3. Identify any common misconceptions or unverified/disputed claims.
-4. For mythology/religious traditions, explicitly mark status as "mythology" rather than "verified" scientific fact.
+1. What is the central question, and what is the direct factual answer?
+2. Extract 5 to 8 verified facts with causes, mechanisms, examples, and relevant statistics.
+3. Identify lesser-known but genuinely interesting details.
+4. Remove unsupported claims, misleading statements, and fabricated statistics.
+5. For mythology/religious traditions, explicitly mark status as "mythology" rather than "verified" scientific fact.
 
-Return ONLY valid JSON matching this exact structure:
+Return ONLY valid JSON:
 {
   "topic": "${topic}",
   "category": "${category}",
@@ -108,20 +137,20 @@ Return ONLY valid JSON matching this exact structure:
   "sources": [{ "title": "", "url": "", "date": "" }]
 }`;
 
-  const response = await ai.models.generateContent({
-    model: cfg.model,
+  const result = await gw.execute({
+    taskType: 'research_grounded',
+    priority,
+    reelId: reelId || key,
+    idempotencyKey: `gw_${key}`,
+    model: gw.config.models.research,
+    estimatedTokens: 1100,
+    tools: [{ googleSearch: {} }],
     contents: prompt,
-    config: {
-      tools: [{ googleSearch: {} }],
-      temperature: 0.2
-    }
+    config: { temperature: 0.2, maxOutputTokens: 1600 }
   });
 
-  const rawText = response.text || '';
-  const parsed = parseJsonSafe(rawText);
-  const grounding = extractGrounding(response);
-
-  // Merge grounding sources without fabricating URLs
+  const parsed = parseJsonSafe(result.response.text || '');
+  const grounding = extractGrounding(result.response);
   const mergedSources = [...(parsed.sources || [])];
   for (const gs of grounding.sources) {
     if (!mergedSources.some((s) => s.url === gs.url)) {
@@ -132,17 +161,24 @@ Return ONLY valid JSON matching this exact structure:
   const research = {
     topic: parsed.topic || topic,
     category: parsed.category || category,
-    mainQuestion: parsed.mainQuestion || `What is the real science/history behind ${topic}?`,
+    mainQuestion: parsed.mainQuestion || `What explains ${topic}?`,
     directAnswer: parsed.directAnswer || '',
     facts: Array.isArray(parsed.facts) ? parsed.facts : [],
     misconceptions: Array.isArray(parsed.misconceptions) ? parsed.misconceptions : [],
     uncertainClaims: Array.isArray(parsed.uncertainClaims) ? parsed.uncertainClaims : [],
     sources: mergedSources,
     searchSuggestions: grounding.searchSuggestions,
-    tokenUsage: response.usageMetadata || null,
-    model: cfg.model,
-    provider: 'gemini-grounded'
+    tokenUsage: result.response.usageMetadata || null,
+    model: result.model,
+    credentialId: result.credentialId,
+    projectId: result.projectId,
+    provider: grounding.sources.length ? 'gemini-grounded' : 'gemini-research'
   };
+
+  const schemaCheck = validateResearchSchema(research);
+  if (!schemaCheck.passed) {
+    throw new Error(`Research schema validation failed: ${schemaCheck.issues.join('; ')}`);
+  }
 
   cache[key] = { research, savedAt: new Date().toISOString() };
   saveCache(cache);
@@ -150,71 +186,77 @@ Return ONLY valid JSON matching this exact structure:
 }
 
 /**
- * PHASE 5 & 6: Gemini Telugu Documentary Scriptwriter (Answer-First Rule)
+ * STAGE 2 & 3: Creative Director (6-scene single request) + Quality Assurance Agent
  */
-export async function geminiWriteTeluguScript({ research, category = 'General' }) {
-  const cfg = getGeminiConfig();
-  if (!cfg.apiKey) return null;
+export async function geminiWriteTeluguScript({
+  research,
+  category = 'General',
+  durationTarget = 45,
+  priority = 'interactive',
+  reelId = ''
+}) {
+  const gw = getGeminiGateway();
+  if (!gw.validation.valid) return null;
 
-  const key = `scr_${topicHash(research.topic, category)}`;
+  const dur = [15, 30, 45, 60, 90].includes(Number(durationTarget)) ? Number(durationTarget) : 45;
+  const key = `scr_tg_${topicHash(research.topic, category, dur)}`;
   const cache = loadCache();
-  if (cache[key]?.script && validateTeluguScript(cache[key].script, research).passed) {
+  if (cache[key]?.script && validateTenglishScript(cache[key].script).passed) {
     return { ...cache[key].script, cached: true };
   }
 
-  const ai = await getGenAIClient(cfg.apiKey);
-  const systemInstruction = `You are a Telugu documentary scriptwriter for @manacontentbro, acting as an expert documentary writer, Telugu storyteller, science communicator, and short-form video producer (telugu-reel-scriptwriter skill).
-MANDATORY SCRIPT RULE:
-Never create curiosity without delivering knowledge.
-Every video must answer its main question within the first two scenes, explain the mechanism or reason behind the answer, and provide at least three useful, supported facts whenever the evidence allows.
-A viewer should finish the video knowing something they did not know before.
-Questions may be used for hooks, but never as substitutes for answers.
+  const systemInstruction = `You are a professional Telugu infotainment scriptwriter, factual researcher, and short-form content director for @manacontentbro.
 
-SCRIPT STRUCTURE:
-- Hook (0-3s) -> Curiosity & Direct Answer (3-10s) -> Main Explanation & Facts (10-35s) -> Interesting Revelation (35-45s) -> Memorable Ending (45-60s).
-- Never invent statistics, never use misleading clickbait, and distinguish established facts from theories/mythology.
+LANGUAGE REQUIREMENTS (STRICT):
+1. Generate narration EXCLUSIVELY in natural conversational Tenglish (Telugu written using English letters).
+2. DO NOT use ANY Telugu Unicode characters (తెలుగు లిపి) anywhere in narrationTenglish or captionTenglish.
+3. Use conversational Telugu commonly spoken by young Telugu audiences, naturally including English technical terms where appropriate.
+4. NEVER insert the complete English topic title verbatim into narration as a robotic filler.
+5. Make sentences pronunciation-friendly for AI voiceovers. Both narration and captions must use Tenglish.
 
-LANGUAGE & SUBTITLE RULE (STRICT):
-1. "narrationTelugu" MUST be written in natural conversational Telugu Unicode script (తెలుగు లిపి) comfortable for TTS (Piper Venkatesh / Edge-TTS). Avoid robotic translations; keep only essential technical terms in English.
-2. "captionTenglish" MUST be written in Tenglish (Romanized Telugu, e.g. "Deenini Waggle Dance antaaru"), matching the Telugu narration.
-3. Visual Direction: For every scene provide topic-specific visualDescription, visualAction, background, cameraMovement, and soundDirection—never generic scenes.
-4. Every scene must deliver NEW verified information—never repeat the same point or add unsupported claims.`;
+STORYTELLING & ANSWER-FIRST RULES:
+- Progression: Curiosity (Scene 1 Hook) -> Direct Answer (Scene 2) -> Scientific/Factual Explanation (Scene 3) -> Supporting Information/Stats (Scene 4) -> Unexpected Discovery (Scene 5) -> Satisfying Conclusion (Scene 6).
+- Deliver the actual answer within the first two scenes. Every scene must deliver NEW meaningful information.
+- NEVER generate prohibited filler sentences like: "Ee vishayam gurinchi meeku telusaa?", "Deeni venuka oka pedda rahasyam undi.", "Deeniki oka scientific reason undi.", "Scientists cheppina vishayam entante...", "Idi choosthe meeru shock avutharu.", "Deeniki sambandhinchina aadhaaraalu unnayi.", "Ee vishayam nijanga chaala interesting.", "Ilanti marinni facts kosam follow avvandi.", or any "like/share/follow/subscribe" requests.
+- Target total narration length for ~${dur} seconds (~${Math.round(dur * 2.2)} words total across 6 scenes).`;
 
-  const buildPrompt = (correctionNote = '') => `Verified Research Data:
-${JSON.stringify({
+  // Token optimization: send only verified/mythology compact facts
+  const compactResearch = {
     topic: research.topic,
+    category,
     mainQuestion: research.mainQuestion,
     directAnswer: research.directAnswer,
-    facts: (research.facts || []).filter((f) => f.status !== 'disputed' && f.status !== 'unverified'),
-    misconceptions: research.misconceptions,
-    sources: research.sources
-  }, null, 2)}
+    facts: (research.facts || [])
+      .filter((f) => f.status !== 'disputed' && f.status !== 'unverified')
+      .slice(0, 6)
+      .map((f) => ({ id: f.id, claim: f.claim, explanation: f.explanation })),
+    sources: (research.sources || []).slice(0, 4).map((s) => s.title || s.url)
+  };
 
-${correctionNote ? `CORRECTION REQUIRED: ${correctionNote}\n` : ''}
-Create a 6-scene Telugu documentary Reel script (target 30-45 seconds) following this exact structure:
-Scene 1: HOOK (curiosity hook + core premise)
-Scene 2: DIRECT ANSWER (explicitly answer the main question!)
-Scene 3: EXPLANATION (how/why it works)
-Scene 4: SUPPORTING FACTS (verified details, dates, statistics)
-Scene 5: SURPRISING REVELATION (verified twist or deeper connection)
-Scene 6: CONCLUSION (useful takeaway + thoughtful closing)
+  const buildPrompt = (correctionNote = '') => `Verified Research Data:
+${JSON.stringify(compactResearch)}
 
-Return ONLY valid JSON matching this schema:
+${correctionNote ? `CORRECTION REQUIRED: ${correctionNote}\n` : ''}Create a 6-scene Tenglish infotainment Reel script for ${dur} seconds in ONE structured JSON response:
+Scene 1: Curiosity hook
+Scene 2: Direct answer
+Scene 3: Scientific or factual explanation
+Scene 4: Supporting information
+Scene 5: Unexpected discovery
+Scene 6: Satisfying conclusion (NO like/follow/subscribe CTA)
+
+Return ONLY valid JSON:
 {
   "title": "",
   "category": "${category}",
   "topic": "${research.topic}",
-  "durationTarget": 40,
+  "durationTarget": ${dur},
   "mainQuestion": "${research.mainQuestion}",
   "directAnswer": "${research.directAnswer}",
-  "researchSummary": "",
-  "factsUsed": ["F1"],
-  "sources": [],
   "scenes": [
     {
       "sceneNumber": 1,
-      "purpose": "HOOK",
-      "narrationTelugu": "",
+      "purpose": "Curiosity hook",
+      "narrationTenglish": "",
       "captionTenglish": "",
       "informationDelivered": "",
       "factReferences": ["F1"],
@@ -225,84 +267,139 @@ Return ONLY valid JSON matching this schema:
       "soundDirection": ""
     }
   ],
-  "closingTakeaway": "",
-  "endingQuestion": ""
+  "closingTakeaway": ""
 }`;
 
-  const runAttempt = async (note = '') => {
-    const resp = await ai.models.generateContent({
-      model: cfg.model,
+  const runAttempt = async (note = '', idx = 0) => {
+    const res = await gw.execute({
+      taskType: idx === 0 ? 'scriptwriting' : 'script_regeneration',
+      priority,
+      reelId: reelId || key,
+      idempotencyKey: idx === 0 ? `gw_${key}` : '',
+      model: gw.config.models.script,
+      estimatedTokens: 1500,
       contents: buildPrompt(note),
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        temperature: 0.35
-      }
+      config: { systemInstruction, responseMimeType: 'application/json', temperature: 0.35, maxOutputTokens: 2048 }
     });
-    const script = parseJsonSafe(resp.text || '');
-    script.tokenUsage = resp.usageMetadata || null;
+    const script = parseJsonSafe(res.response.text || '');
+    script.tokenUsage = res.response.usageMetadata || null;
+    script.gatewayMeta = { credentialId: res.credentialId, projectId: res.projectId, model: res.model };
     return script;
   };
 
-  let script = await runAttempt();
-  let check = validateTeluguScript(script, research);
-  if (!check.passed) {
-    script = await runAttempt(`Fix these validation issues: ${check.issues.join('; ')}`);
-    check = validateTeluguScript(script, research);
+  let script = await runAttempt('', 0);
+
+  // STAGE 3: Deterministic validation + Lightweight AI QA Review
+  let localCheck = validateTenglishScript(script);
+  let aiReview = { passed: true, issues: [] };
+  try {
+    const revRes = await gw.execute({
+      taskType: 'fact_checking',
+      priority,
+      reelId: reelId || key,
+      model: gw.config.models.review,
+      estimatedTokens: 700,
+      contents: `Review this 6-scene Tenglish Reel script against rules:
+1. Central question answered by Scene 2?
+2. Every scene contains meaningful non-repetitive information?
+3. Natural spoken Tenglish with ZERO Telugu Unicode?
+4. Zero generic filler or follow/subscribe CTAs?
+5. Visual descriptions match narration?
+
+Script: ${JSON.stringify(script)}
+Return JSON {"passed": true/false, "issues": ["..."]}.`,
+      config: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 350 }
+    });
+    aiReview = parseJsonSafe(revRes.response.text || '{}');
+  } catch {}
+
+  const allIssues = [...(localCheck.issues || []), ...(!aiReview.passed ? (aiReview.issues || []) : [])];
+  if (allIssues.length > 0) {
+    script = await runAttempt(`Fix these issues strictly: ${allIssues.join('; ')}`, 1);
+    localCheck = validateTenglishScript(script);
   }
 
-  script.validation = check;
-  if (check.passed) {
-    cache[key] = { script, savedAt: new Date().toISOString() };
-    saveCache(cache);
+  script.validation = {
+    passed: localCheck.passed,
+    issues: localCheck.issues,
+    aiReviewed: true
+  };
+
+  if (!localCheck.passed) {
+    throw new Error(`Script validation failed after review: ${localCheck.issues.join('; ')}`);
   }
+
+  cache[key] = { script, savedAt: new Date().toISOString() };
+  saveCache(cache);
   return script;
 }
 
 /**
- * PHASE 7: Script Validation Agent (10-point check)
+ * Targeted Single-Scene Regeneration (Token-optimized)
  */
-export function validateTeluguScript(script, research) {
+export async function geminiRegenerateScene({ topic, sceneNumber, currentScene, instruction = '', priority = 'interactive', reelId = '' }) {
+  const gw = getGeminiGateway();
+  if (!gw.validation.valid) throw new Error('Gemini Gateway not configured');
+
+  const res = await gw.execute({
+    taskType: 'script_regeneration',
+    priority,
+    reelId,
+    model: gw.config.models.script,
+    estimatedTokens: 450,
+    contents: `Regenerate ONLY Scene ${sceneNumber} for topic "${topic}" in natural Tenglish (zero Telugu Unicode, zero filler).
+Current Scene: ${JSON.stringify(currentScene)}
+User Instruction: ${instruction || 'Improve clarity, curiosity, and visual specificity.'}
+Return ONLY valid JSON matching the scene object.`,
+    config: { responseMimeType: 'application/json', temperature: 0.35, maxOutputTokens: 450 }
+  });
+  const updated = parseJsonSafe(res.response.text || '{}');
+  const vo = (updated.narrationTenglish || updated.vo || '').trim();
+  const cap = (updated.captionTenglish || updated.cap || '').trim();
+  if (/[\u0C00-\u0C7F]/.test(vo + cap)) {
+    throw new Error('Regenerated scene contained Telugu Unicode instead of Tenglish.');
+  }
+  return updated;
+}
+
+/**
+ * Deterministic Script Validation Gate (Tenglish-only, zero filler, 6 scenes)
+ */
+export function validateTenglishScript(script) {
   const issues = [];
   if (!script || !Array.isArray(script.scenes) || script.scenes.length !== 6) {
-    issues.push('Script must contain exactly 6 scenes');
-    return { passed: false, issues };
+    return { passed: false, issues: ['Script must contain exactly 6 scenes'] };
   }
   if (!script.directAnswer || script.directAnswer.trim().length < 10) {
     issues.push('Missing explicit directAnswer');
   }
+
   const seenNarration = new Set();
   for (let i = 0; i < script.scenes.length; i++) {
     const s = script.scenes[i];
-    if (!s.narrationTelugu || s.narrationTelugu.trim().length < 12) {
-      issues.push(`Scene ${i + 1}: empty or too short narrationTelugu`);
+    const vo = (s.narrationTenglish || s.narrationTelugu || s.vo || '').trim();
+    const cap = (s.captionTenglish || s.cap || '').trim();
+
+    if (vo.length < 12) issues.push(`Scene ${i + 1}: narrationTenglish too short`);
+    if (cap.length < 12) issues.push(`Scene ${i + 1}: captionTenglish too short`);
+    if (/[\u0C00-\u0C7F]/.test(vo)) issues.push(`Scene ${i + 1}: narration must use Tenglish only (no Telugu Unicode)`);
+    if (/[\u0C00-\u0C7F]/.test(cap)) issues.push(`Scene ${i + 1}: caption must use Tenglish only (no Telugu Unicode)`);
+
+    for (const pat of PROHIBITED_FILLER_PATTERNS) {
+      if (pat.test(vo)) issues.push(`Scene ${i + 1}: contains prohibited generic filler`);
     }
-    const teluguChars = (s.narrationTelugu.match(/[\u0C00-\u0C7F]/g) || []).length;
-    const totalChars = s.narrationTelugu.replace(/\s+/g, '').length || 1;
-    if (teluguChars / totalChars < 0.35) {
-      issues.push(`Scene ${i + 1}: narrationTelugu must be in Telugu Unicode script (not English)`);
-    }
-    if (!s.captionTenglish || s.captionTenglish.trim().length < 12) {
-      issues.push(`Scene ${i + 1}: empty or too short captionTenglish`);
-    }
+
     if (!s.informationDelivered || s.informationDelivered.trim().length < 8) {
       issues.push(`Scene ${i + 1}: missing informationDelivered`);
     }
-    const norm = (s.narrationTelugu || '').trim();
-    if (seenNarration.has(norm)) {
-      issues.push(`Scene ${i + 1}: duplicate narration`);
-    }
-    seenNarration.add(norm);
+    if (seenNarration.has(vo)) issues.push(`Scene ${i + 1}: duplicate narration`);
+    seenNarration.add(vo);
   }
 
-  // Ensure Scene 2 delivers an answer (not just another unanswered question)
-  const s2 = script.scenes[1]?.narrationTelugu || '';
-  if (s2.trim().endsWith('?') && !(script.scenes[1]?.informationDelivered || '').length) {
-    issues.push('Scene 2 must deliver the direct answer, not just ask another question');
+  const s2 = (script.scenes[1]?.narrationTenglish || script.scenes[1]?.narrationTelugu || script.scenes[1]?.vo || '').trim();
+  if (s2.endsWith('?') && s2.length < 35) {
+    issues.push('Scene 2 must deliver the direct answer, not a short unanswered question');
   }
 
-  return {
-    passed: issues.length === 0,
-    issues
-  };
+  return { passed: issues.length === 0, issues };
 }

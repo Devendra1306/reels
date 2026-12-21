@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildTopicAwareVisualStoryboard } from './visual_director.mjs';
-import { geminiWriteTeluguScript, validateTeluguScript } from './gemini.mjs';
+import { geminiWriteTeluguScript, validateTenglishScript, getGeminiConfig } from './gemini.mjs';
 
 const LEMO_STYLES_DIR = path.resolve('k:/reels/lemo-opuscar/styles');
 const PIXELFX_FX_DIR = path.resolve('k:/reels/pixelfx/src/fx');
@@ -179,7 +179,7 @@ export function editCutAgent(category) {
  */
 export function soundDesignAgent(topic, category) {
   const low = (topic || '').toLowerCase();
-  const voice = 'piper-venkatesh';
+  const voice = 'en-IN-PrabhatNeural';
 
   let sound = 'tanpura';
   let sfx = 'whoosh-impact';
@@ -209,28 +209,24 @@ export function soundDesignAgent(topic, category) {
 /**
  * Master Orchestrator: Runs all 4 creative agents with shared Visual Bible
  */
-export async function runAgentPipeline({ topic = '', category = 'ancient', topicBank, research = null, factCheck = null }) {
+export async function runAgentPipeline({ topic = '', category = 'ancient', durationTarget = 45, topicBank, research = null, factCheck = null }) {
   const tRes = topicDirectorAgent(topic, category, topicBank);
+  const geminiCfg = getGeminiConfig();
 
-  // Use Gemini Telugu Documentary Scriptwriter if GEMINI_API_KEY is configured,
-  // or structured Answer-First Telugu script from research.teluguScript!
+  // Use Gemini Tenglish Infotainment Scriptwriter when GEMINI_API_KEY is configured
   let geminiScript = null;
-  if (research) {
-    try {
-      geminiScript = await geminiWriteTeluguScript({ research, category: tRes.category });
-    } catch {
-      geminiScript = null;
-    }
+  if (research && geminiCfg.apiKey) {
+    geminiScript = await geminiWriteTeluguScript({ research, category: tRes.category, durationTarget });
   }
 
-  let baseScenes = tRes.scenes;
+  let baseScenes = null;
   let mainQuestion = research?.mainQuestion || '';
   let directAnswer = research?.directAnswer || '';
 
   if (geminiScript?.scenes?.length === 6) {
     baseScenes = geminiScript.scenes.map((s) => ({
       purpose: s.purpose,
-      vo: s.narrationTelugu,
+      vo: s.narrationTenglish || s.narrationTelugu,
       cap: s.captionTenglish,
       informationDelivered: s.informationDelivered,
       factReferences: s.factReferences || [],
@@ -248,18 +244,24 @@ export async function runAgentPipeline({ topic = '', category = 'ancient', topic
       factReferences: s.refs || []
     }));
     mainQuestion = research.teluguScript.mainQuestion || mainQuestion;
-    directAnswer = research.teluguScript.mainQuestion ? research.teluguScript.directAnswer : directAnswer;
+    directAnswer = research.teluguScript.directAnswer || directAnswer;
   } else if (factCheck?.approvedClaims?.length) {
-    // Build Answer-First 6-scene script in pure Telugu script (vo) + Tenglish (cap)
-    const topicClean = tRes.topic.replace(/\(.*?\)/g, '').trim();
+    // Build factual Tenglish 6-scene script directly from verified claims (zero generic filler)
+    const c = factCheck.approvedClaims;
+    const ans = directAnswer || c[0]?.text || '';
+    const f1 = c[0]?.explanation || c[0]?.text || ans;
+    const f2 = c[1]?.text || f1;
+    const f3 = c[2]?.text || f2;
     baseScenes = [
-      { purpose: 'HOOK', vo: `${topicClean} గురించి చాలా మందికి తెలియని అసలు రహస్యం ఏంటో మీకు తెలుసా?`, cap: `${topicClean} gurinchi chala mandhiki teliyani asalu rahasyam ento meeku telusaa?`, informationDelivered: 'Introduces topic hook', factReferences: ['F1'] },
-      { purpose: 'DIRECT ANSWER', vo: `దీనికి అసలు సమాధానం ఏంటంటే: ${topicClean} వెనుక ఒక ఖచ్చితమైన శాస్త్రీయ మరియు చారిత్రక నిజం ఉంది.`, cap: `Deeniki asalu samaadhaanam entante: ${topicClean} venuka oka khachithamaina scientific mariyu historical nijam undhi.`, informationDelivered: directAnswer || 'Direct answer delivered in Telugu', factReferences: ['F1'] },
-      { purpose: 'EXPLANATION', vo: `శాస్త్రవేత్తలు మరియు పరిశోధకుల ప్రకారం, ఇది ఎలా పనిచేస్తుందో చూస్తే ప్రతి ఒక్కరూ ఆశ్చర్యపోతారు.`, cap: `Shaastravetthalu mariyu parishodhakula prakaaram, idhi elaa panichesthundho choosthe prathi okkaroo aashcharyapothaaru.`, informationDelivered: factCheck.approvedClaims[0]?.explanation || 'Mechanism explanation', factReferences: ['F1'] },
-      { purpose: 'SUPPORTING FACTS', vo: `దీనికి సంబంధించిన ఆధారాలు మరియు గణాంకాలు ఈ విషయాన్ని పూర్తిగా నిరూపిస్తున్నాయి.`, cap: `Deeniki sambandhinchina aadhaaraalu mariyu ganaankaalu ee vishayaanni poorthigaa niroopisthunnaayi.`, informationDelivered: factCheck.approvedClaims[1]?.text || 'Supporting evidence', factReferences: ['F2'] },
-      { purpose: 'SURPRISING REVELATION', vo: `అంతేకాదు, సాధారణంగా చాలా మంది అనుకునే దానికి భిన్నంగా ఇందులో మరో ఆశ్చర్యకరమైన కోణం కూడా ఉంది.`, cap: `Anthekaadhu, saadhaaranangaa chala mandhi anukune dhaaniki bhinnangaa indhulo maro aashcharyakaramaina konam kooda undhi.`, informationDelivered: factCheck.approvedClaims[2]?.text || 'Surprising verified connection', factReferences: ['F3'] },
-      { purpose: 'CONCLUSION', vo: `ఈ విధంగా ${topicClean} గురించి మనం ఖచ్చితమైన ఆధారాలతో కొత్త విషయాలు నేర్చుకోవచ్చు.`, cap: `Ee vidhangaa ${topicClean} gurinchi manam khachithamaina aadhaaraalatho kottha vishayaalu nerchukovachu.`, informationDelivered: 'Concluding verified takeaway', factReferences: ['F1'] }
+      { purpose: 'Curiosity hook', vo: mainQuestion || `Asalu ${ans.split(' ').slice(0, 8).join(' ')} ela jaruguthundho chooddhaam.`, cap: mainQuestion || ans, informationDelivered: 'Curiosity hook', factReferences: ['F1'] },
+      { purpose: 'Direct answer', vo: `Direct answer: ${ans}`, cap: `Direct answer: ${ans}`, informationDelivered: ans, factReferences: ['F1'] },
+      { purpose: 'Scientific/factual explanation', vo: f1, cap: f1, informationDelivered: f1, factReferences: ['F1'] },
+      { purpose: 'Supporting information', vo: f2, cap: f2, informationDelivered: f2, factReferences: ['F2'] },
+      { purpose: 'Unexpected discovery', vo: f3, cap: f3, informationDelivered: f3, factReferences: ['F3'] },
+      { purpose: 'Satisfying conclusion', vo: `So short gaa cheppalante: ${ans}`, cap: `Takeaway: ${ans}`, informationDelivered: 'Closing verified takeaway', factReferences: ['F1'] }
     ];
+  } else {
+    throw new Error('Gemini API key not configured and no verified facts found for this topic. Set GEMINI_API_KEY or pick a researched topic.');
   }
 
   const vStory = buildTopicAwareVisualStoryboard({ topic: tRes.topic, category: tRes.category, scenes: baseScenes });
@@ -277,7 +279,7 @@ export async function runAgentPipeline({ topic = '', category = 'ancient', topic
     const vs = vStory.visualScenes[idx] || {};
     return {
       index: idx,
-      purpose: sc.purpose || ['HOOK', 'DIRECT ANSWER', 'EXPLANATION', 'SUPPORTING FACTS', 'SURPRISING REVELATION', 'CONCLUSION'][idx] || `Scene ${idx + 1}`,
+      purpose: sc.purpose || ['Curiosity hook', 'Direct answer', 'Explanation', 'Supporting info', 'Discovery', 'Conclusion'][idx] || `Scene ${idx + 1}`,
       theme: vs.environment || sc.theme || 'scene',
       vo: sc.vo,
       cap: sc.cap,
@@ -293,15 +295,15 @@ export async function runAgentPipeline({ topic = '', category = 'ancient', topic
     };
   });
 
-  const scriptValidation = validateTeluguScript({
+  const scriptValidation = validateTenglishScript({
     mainQuestion,
     directAnswer,
     scenes: enrichedScenes.map((s) => ({
-      narrationTelugu: s.vo,
+      narrationTenglish: s.vo,
       captionTenglish: s.cap,
       informationDelivered: s.informationDelivered
     }))
-  }, research);
+  });
 
   const factNote = factCheck
     ? ` (${factCheck.verifiedClaims.length} verified, ${factCheck.mythologyClaims.length} traditional, ${factCheck.uncertainClaims.length} filtered)`

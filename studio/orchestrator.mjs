@@ -161,6 +161,7 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     const plan = await runAgentPipeline({
       topic: topicTitle,
       category,
+      durationTarget: Number(payload.durationTarget || 45),
       topicBank,
       research: prod.research,
       factCheck: prod.factCheck

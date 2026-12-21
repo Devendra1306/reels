@@ -6,8 +6,10 @@ import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { runAgentPipeline } from './agents.mjs';
 import { getTrendingTopics, refreshTopics, pickWeightedTopic, getTopicHistory } from './topics.mjs';
 import { researchAgent, factCheckAgent } from './research.mjs';
-import { createProductionRecord, runProductionPipeline, getJob, cancelJob } from './orchestrator.mjs';
+import { runProductionPipeline, getJob, cancelJob, createProductionRecord } from './orchestrator.mjs';
 import { buildTopicAwareHtml } from './scene_renderer.mjs';
+import { getGeminiGateway } from './gemini_gateway.mjs';
+import { geminiRegenerateScene } from './gemini.mjs';
 
 const PORT = 3456;
 const STUDIO_DIR = path.resolve('k:/reels/studio');
@@ -480,9 +482,8 @@ function readJson(req) {
   });
 }
 
-export async function handleRequest(req, res) {
-  const host = req.headers?.host || `localhost:${PORT}`;
-  const url = new URL(req.url, `http://${host}`);
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
 
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -589,6 +590,8 @@ export async function handleRequest(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/topics/pick') {
     try {
+      const body = await readJson(req).catch(() => ({}));
+      const durationTarget = Number(body.durationTarget || 45);
       const picked = await pickWeightedTopic();
       const research = await researchAgent(picked.title, picked.globalCategory, {
         query: picked.query,
@@ -599,6 +602,7 @@ export async function handleRequest(req, res) {
       const plan = await runAgentPipeline({
         topic: picked.title,
         category: picked.studioCategory || 'facts',
+        durationTarget,
         topicBank: TOPIC_BANK,
         research,
         factCheck
@@ -631,32 +635,47 @@ export async function handleRequest(req, res) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/auto-direct') {
-    const { topic = '', category = 'ancient' } = await readJson(req);
-    const research = await researchAgent(topic, category);
-    const factCheck = factCheckAgent(research);
-    const plan = await runAgentPipeline({ topic, category, topicBank: TOPIC_BANK, research, factCheck });
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    try {
+      const { topic = '', category = 'ancient', durationTarget = 45 } = await readJson(req);
+      const research = await researchAgent(topic, category);
+      const factCheck = factCheckAgent(research);
+      const plan = await runAgentPipeline({ topic, category, durationTarget: Number(durationTarget), topicBank: TOPIC_BANK, research, factCheck });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: e.message }));
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/suggest-topic') {
-    const { category = 'ancient' } = await readJson(req);
-    const list = TOPIC_BANK[category] || TOPIC_BANK.ancient;
-    const pick = list[Math.floor(Math.random() * list.length)];
-    const research = await researchAgent(pick.topic, category);
-    const factCheck = factCheckAgent(research);
-    const plan = await runAgentPipeline({ topic: pick.topic, category, topicBank: TOPIC_BANK, research, factCheck });
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    try {
+      const { category = 'ancient' } = await readJson(req);
+      const list = TOPIC_BANK[category] || TOPIC_BANK.ancient;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      const research = await researchAgent(pick.topic, category);
+      const factCheck = factCheckAgent(research);
+      const plan = await runAgentPipeline({ topic: pick.topic, category, topicBank: TOPIC_BANK, research, factCheck });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: e.message }));
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/generate-script') {
-    const { topic = '', category = 'ancient' } = await readJson(req);
-    const research = await researchAgent(topic, category);
-    const factCheck = factCheckAgent(research);
-    const plan = await runAgentPipeline({ topic, category, topicBank: TOPIC_BANK, research, factCheck });
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    try {
+      const { topic = '', category = 'ancient' } = await readJson(req);
+      const research = await researchAgent(topic, category);
+      const factCheck = factCheckAgent(research);
+      const plan = await runAgentPipeline({ topic, category, topicBank: TOPIC_BANK, research, factCheck });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: e.message }));
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/render') {
@@ -684,13 +703,57 @@ export async function handleRequest(req, res) {
     return res.end(JSON.stringify(job));
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/gateway/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(getGeminiGateway().getStatus()));
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/gateway/stream') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive'
+    });
+    const gw = getGeminiGateway();
+    const send = (status) => {
+      try { res.write(`data: ${JSON.stringify(status)}\n\n`); } catch {}
+    };
+    send(gw.getStatus());
+    const onUpdate = (st) => send(st);
+    gw.on('update', onUpdate);
+    const heartbeat = setInterval(() => send(gw.getStatus()), 2500);
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      gw.off('update', onUpdate);
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/scene/regenerate') {
+    try {
+      const body = await readJson(req);
+      const scene = await geminiRegenerateScene(body);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, scene }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: e.message }));
+    }
+  }
+
   res.writeHead(404);
   res.end('Not found');
-}
+});
 
-if (!process.env.VERCEL) {
-  const server = http.createServer(handleRequest);
-  server.listen(PORT, () => {
-    console.log(`ManaContentBro Reel Studio running at http://localhost:${PORT}`);
-  });
-}
+process.on('unhandledRejection', (err) => {
+  console.error('[Server] Unhandled Rejection:', err?.message || err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Server] Uncaught Exception:', err?.message || err);
+});
+
+server.listen(PORT, () => {
+  const gw = getGeminiGateway();
+  console.log(`ManaContentBro Reel Studio running at http://localhost:${PORT}`);
+  console.log(`[GeminiGateway] Configured keys: ${gw.config.credentials.length} (${gw.config.credentials.map((c) => `${c.id}:${c.masked}`).join(', ')})`);
+});

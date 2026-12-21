@@ -300,6 +300,7 @@
       <span class="pill">Hyperframes Studio</span>
     </div>
     <div class="row">
+      <button id="btn-gateway" class="btn-ghost" style="padding:5px 10px; font-size:11px; border-radius:999px;" onclick="toggleGatewayModal()">⚡ Gateway (<span id="gw-mini">0/0</span>)</button>
       <span style="font-size:12px; color:var(--muted);">Pipeline:</span>
       <span id="status-pill" class="pill">Ready</span>
     </div>
@@ -327,11 +328,23 @@
           </div>
         </div>
 
-        <div>
-          <span class="field-label">Reel Topic</span>
-          <input id="topic" placeholder="Enter any topic or click Pick Daily Topic..." />
-          <div id="topic-meta" style="margin-top:6px; font-size:12px; color:var(--muted);"></div>
+        <div class="row">
+          <div style="flex:1;">
+            <span class="field-label">Reel Topic</span>
+            <input id="topic" placeholder="Enter any topic or click Pick Daily Topic..." />
+          </div>
+          <div style="width:130px;">
+            <span class="field-label">Target Duration</span>
+            <select id="durationTarget">
+              <option value="15">15 sec</option>
+              <option value="30">30 sec</option>
+              <option value="45" selected>45 sec</option>
+              <option value="60">60 sec</option>
+              <option value="90">90 sec</option>
+            </select>
+          </div>
         </div>
+        <div id="topic-meta" style="margin-top:-8px; font-size:12px; color:var(--muted);"></div>
 
         <div class="row">
           <button class="btn btn-secondary" id="btn-pick" style="flex:1;">🎲 Pick Daily Topic</button>
@@ -456,6 +469,20 @@
       </div>
     </aside>
   </main>
+
+  <!-- Admin Multi-Gemini Gateway Monitoring Modal -->
+  <div id="gateway-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:999; align-items:center; justify-content:center; padding:20px;">
+    <div class="card" style="width:min(880px,96vw); max-height:88vh; overflow:auto; padding:18px; border:1px solid var(--border-strong); background:#12151f; box-shadow:0 24px 64px rgba(0,0,0,0.75);">
+      <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+        <div class="row">
+          <strong style="font-size:14px;">⚡ Multi-Gemini API Gateway Monitor</strong>
+          <span id="gw-summary-pill" class="pill">Connecting...</span>
+        </div>
+        <button class="btn-ghost" style="padding:4px 10px; font-size:11px;" onclick="toggleGatewayModal(false)">Close</button>
+      </div>
+      <div id="gw-body" style="font-size:12px; color:var(--muted);">Loading live gateway telemetry...</div>
+    </div>
+  </div>
 
   <script>
     let currentCat = 'global';
@@ -587,7 +614,7 @@
         const endpoint = currentCat === 'global' ? '/api/topics/pick' : '/api/suggest-topic';
         const res = await fetch(endpoint, {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ category: currentCat })
+          body: JSON.stringify({ category: currentCat, durationTarget: Number(document.getElementById('durationTarget').value) })
         });
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Topic discovery failed');
@@ -608,7 +635,11 @@
       try {
         let topic = document.getElementById('topic').value.trim();
         if (currentCat === 'global' || !topic) {
-          const pickRes = await fetch('/api/topics/pick', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+          const pickRes = await fetch('/api/topics/pick', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ durationTarget: Number(document.getElementById('durationTarget').value) })
+          });
           const pickData = await pickRes.json();
           if (!pickRes.ok || pickData.error) throw new Error(pickData.error || 'Global topic discovery failed');
           applyAgentPlan(pickData, true);
@@ -616,7 +647,7 @@
         }
         const res = await fetch('/api/auto-direct', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ topic, category: currentCat })
+          body: JSON.stringify({ topic, category: currentCat, durationTarget: Number(document.getElementById('durationTarget').value) })
         });
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Auto-Direct failed');
@@ -690,6 +721,70 @@
       }, 1000);
     };
 
+    // Live Multi-Gemini Gateway SSE Monitor
+    let gwStream = null;
+    function renderGatewayStatus(st) {
+      if (!st) return;
+      const avail = (st.credentials || []).filter(c => c.available).length;
+      document.getElementById('gw-mini').textContent = `${avail}/${st.configuredKeys || 0}`;
+      const pill = document.getElementById('gw-summary-pill');
+      if (pill) pill.textContent = `Queue: ${st.queueLength} · Active: ${st.activeTotal} · RPM Limit: ${st.quotas?.rpmPerProject || 15}/proj`;
+      const body = document.getElementById('gw-body');
+      if (!body) return;
+      const rows = (st.credentials || []).map(c => `
+        <tr style="border-bottom:1px solid var(--border);">
+          <td style="padding:6px 8px;"><b>${c.id}</b> <span style="color:var(--muted);">${c.maskedKey}</span></td>
+          <td style="padding:6px 8px;">${c.projectId}</td>
+          <td style="padding:6px 8px; color:${c.available ? 'var(--good)' : 'var(--danger)'};">${c.circuitState}${c.unauthorized ? ' (AUTH ERR)' : ''}</td>
+          <td style="padding:6px 8px;">${c.activeRequests}</td>
+          <td style="padding:6px 8px;">${c.totalSuccesses}/${c.totalRequests} (${Math.round((c.successRate || 1) * 100)}%)</td>
+          <td style="padding:6px 8px;">${c.avgLatencyMs}ms</td>
+          <td style="padding:6px 8px;">${c.actualTokens}</td>
+          <td style="padding:6px 8px;">${c.cooldownRemainingSec ? c.cooldownRemainingSec + 's' : '-'}</td>
+        </tr>`).join('');
+      const reels = (st.reelMetrics || []).slice(-4).reverse().map(r =>
+        `<div style="font-size:11px; color:var(--muted);">Reel <b>${r.reelId}</b>: ${r.apiCalls} calls · ${r.tokens} tokens · ~$${r.estimatedCostUsd}</div>`
+      ).join('');
+      const errs = (st.recentErrors || []).slice(0, 4).map(e =>
+        `<div style="font-size:11px; color:var(--danger);">[${e.credId}/${e.kind}] ${e.message}</div>`
+      ).join('');
+      body.innerHTML = `
+        <table style="width:100%; border-collapse:collapse; text-align:left; margin-bottom:12px;">
+          <thead><tr style="border-bottom:1px solid var(--border-strong); color:var(--text);">
+            <th style="padding:6px 8px;">Credential</th><th style="padding:6px 8px;">Project</th><th style="padding:6px 8px;">Circuit</th>
+            <th style="padding:6px 8px;">Active</th><th style="padding:6px 8px;">Success</th><th style="padding:6px 8px;">Latency</th>
+            <th style="padding:6px 8px;">Tokens</th><th style="padding:6px 8px;">Cooldown</th>
+          </tr></thead>
+          <tbody>${rows || '<tr><td colspan="8" style="padding:8px;">No keys configured</td></tr>'}</tbody>
+        </table>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <div style="background:var(--surface-2); padding:10px; border-radius:8px;">
+            <div style="font-weight:600; color:var(--text); margin-bottom:6px;">Per-Reel Token & Cost Ledger</div>
+            ${reels || '<div style="font-size:11px;">No reels processed yet</div>'}
+          </div>
+          <div style="background:var(--surface-2); padding:10px; border-radius:8px;">
+            <div style="font-weight:600; color:var(--text); margin-bottom:6px;">Recent Sanitized Errors</div>
+            ${errs || '<div style="font-size:11px; color:var(--good);">Zero errors</div>'}
+          </div>
+        </div>`;
+    }
+
+    function connectGatewayStream() {
+      if (gwStream) return;
+      gwStream = new EventSource('/api/gateway/stream');
+      gwStream.onmessage = (ev) => {
+        try { renderGatewayStatus(JSON.parse(ev.data)); } catch {}
+      };
+    }
+
+    function toggleGatewayModal(force) {
+      const m = document.getElementById('gateway-modal');
+      const show = typeof force === 'boolean' ? force : (m.style.display === 'none');
+      m.style.display = show ? 'flex' : 'none';
+      if (show) fetch('/api/gateway/status').then(r => r.json()).then(renderGatewayStatus).catch(() => {});
+    }
+
+    connectGatewayStream();
     loadStyles().then(() => document.getElementById('btn-pick').click());
     loadGallery(true);
   </script>
