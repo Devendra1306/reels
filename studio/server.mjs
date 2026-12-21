@@ -2,6 +2,18 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawn } from 'node:child_process';
+
+// Load backend .env files cleanly without overriding explicit process.env vars
+for (const envPath of [path.resolve('k:/reels/.env'), path.resolve('k:/reels/studio/.env')]) {
+  if (fs.existsSync(envPath)) {
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (m && !(m[1] in process.env)) {
+        process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '').trim();
+      }
+    }
+  }
+}
 import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { runAgentPipeline } from './agents.mjs';
 import { getTrendingTopics, refreshTopics, pickWeightedTopic, getTopicHistory } from './topics.mjs';
