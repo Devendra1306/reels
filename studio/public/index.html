@@ -510,7 +510,7 @@
       </div>
 
       <div class="card video-shell">
-        <span class="field-label" style="margin:0;">Saved Reels (k:\reels\out\)</span>
+        <span class="field-label" style="margin:0;">Saved Reels</span>
         <div id="gallery" class="gallery-list"></div>
       </div>
     </aside>
@@ -537,6 +537,37 @@
     let currentScenePlans = [];
     let suitedMap = {};
 
+    // Shared Safe API Client: checks HTTP status and Content-Type before parsing JSON
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, options);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const text = await res.text();
+      if (!ct.includes('application/json')) {
+        const snippet = text.replace(/<[^>]+>/g, ' ').trim().slice(0, 140);
+        throw new Error(`HTTP ${res.status} (non-JSON response): ${snippet || res.statusText}`);
+      }
+      let data;
+      try {
+        data = JSON.parse(text || '{}');
+      } catch {
+        throw new Error(`HTTP ${res.status}: Invalid JSON from server`);
+      }
+      if (!res.ok || data.error) {
+        throw new Error(data.error || `HTTP ${res.status} request failed`);
+      }
+      return data;
+    }
+
+    async function checkHealth() {
+      try {
+        const h = await apiFetch('/api/health');
+        const pill = document.getElementById('status-pill');
+        if (pill) {
+          pill.textContent = h.renderWorker?.connected ? 'Ready (Worker Online)' : 'Ready (API Only)';
+        }
+      } catch {}
+    }
+
     // Tab switching
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.onclick = () => {
@@ -548,20 +579,23 @@
     });
 
     async function loadStyles() {
-      const res = await fetch('/api/styles');
-      const data = await res.json();
-      suitedMap = data.suited || {};
-      const sel = document.getElementById('lemoStyle');
-      sel.innerHTML = (data.styles || []).map(s => `<option value="${s}">${s}</option>`).join('');
-      const fxSel = document.getElementById('pixelfx');
-      fxSel.innerHTML = (data.pixelfxList || []).map(fx => `<option value="${fx}">${fx}</option>`).join('');
-      const snd = document.getElementById('sound');
-      (data.bgmTracks || []).forEach(b => {
-        const opt = document.createElement('option');
-        opt.value = b;
-        opt.textContent = `Shotcraft BGM: ${b}`;
-        snd.appendChild(opt);
-      });
+      try {
+        const data = await apiFetch('/api/styles');
+        suitedMap = data.suited || {};
+        const sel = document.getElementById('lemoStyle');
+        sel.innerHTML = (data.styles || []).map(s => `<option value="${s}">${s}</option>`).join('');
+        const fxSel = document.getElementById('pixelfx');
+        fxSel.innerHTML = (data.pixelfxList || []).map(fx => `<option value="${fx}">${fx}</option>`).join('');
+        const snd = document.getElementById('sound');
+        (data.bgmTracks || []).forEach(b => {
+          const opt = document.createElement('option');
+          opt.value = b;
+          opt.textContent = `Shotcraft BGM: ${b}`;
+          snd.appendChild(opt);
+        });
+      } catch (e) {
+        console.warn('loadStyles warning:', e.message);
+      }
     }
 
     function pickRandomSuitedStyle() {
@@ -625,16 +659,17 @@
     }
 
     async function loadGallery(autoSelectLatest = false) {
-      const res = await fetch('/api/videos');
-      const data = await res.json();
-      const gal = document.getElementById('gallery');
-      gal.innerHTML = data.videos.map(v => `
-        <div class="gallery-item" onclick="playVideo('${v.url}', '${v.name}')">
-          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:240px;">${v.name}</span>
-          <span style="color:var(--accent); font-weight:700;">${v.sizeMB} MB</span>
-        </div>
-      `).join('');
-      if (autoSelectLatest && data.videos.length) playVideo(data.videos[0].url, data.videos[0].name);
+      try {
+        const data = await apiFetch('/api/videos');
+        const gal = document.getElementById('gallery');
+        gal.innerHTML = (data.videos || []).map(v => `
+          <div class="gallery-item" onclick="playVideo('${v.url}', '${v.name}')">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:240px;">${v.name}</span>
+            <span style="color:var(--accent); font-weight:700;">${v.sizeMB} MB</span>
+          </div>
+        `).join('');
+        if (autoSelectLatest && data.videos?.length) playVideo(data.videos[0].url, data.videos[0].name);
+      } catch {}
     }
 
     function playVideo(url, name) {
@@ -716,12 +751,17 @@
       meta.textContent = 'Discovering high-interest global topics...';
       try {
         const endpoint = currentCat === 'global' ? '/api/topics/pick' : '/api/suggest-topic';
-        const res = await fetch(endpoint, {
+        const data = await apiFetch(endpoint, {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ category: currentCat, durationTarget: Number(document.getElementById('durationTarget').value) })
+          body: JSON.stringify({
+            category: currentCat,
+            contentMode: document.getElementById('contentMode').value,
+            comedyIntensity: Number(document.getElementById('comedyIntensity').value),
+            absurdityLevel: Number(document.getElementById('absurdityLevel').value),
+            scientificRealism: Number(document.getElementById('scientificRealism').value),
+            durationTarget: Number(document.getElementById('durationTarget').value)
+          })
         });
-        const data = await res.json();
-        if (!res.ok || data.error) throw new Error(data.error || 'Topic discovery failed');
         applyAgentPlan(data, currentCat === 'global');
       } catch (err) {
         meta.innerHTML = `<span style="color:var(--danger);">Error: ${err.message}</span>`;
@@ -739,17 +779,15 @@
       try {
         let topic = document.getElementById('topic').value.trim();
         if (currentCat === 'global' || !topic) {
-          const pickRes = await fetch('/api/topics/pick', {
+          const pickData = await apiFetch('/api/topics/pick', {
             method: 'POST',
             headers: {'Content-Type':'application/json'},
             body: JSON.stringify({ durationTarget: Number(document.getElementById('durationTarget').value) })
           });
-          const pickData = await pickRes.json();
-          if (!pickRes.ok || pickData.error) throw new Error(pickData.error || 'Global topic discovery failed');
           applyAgentPlan(pickData, true);
           return;
         }
-        const res = await fetch('/api/auto-direct', {
+        const data = await apiFetch('/api/auto-direct', {
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({
             topic,
@@ -761,8 +799,6 @@
             durationTarget: Number(document.getElementById('durationTarget').value)
           })
         });
-        const data = await res.json();
-        if (!res.ok || data.error) throw new Error(data.error || 'Auto-Direct failed');
         applyAgentPlan(data);
       } catch (err) {
         meta.innerHTML = `<span style="color:var(--danger);">Error: ${err.message}</span>`;
@@ -786,33 +822,40 @@
       qcBox.style.display = 'none';
       btn.disabled = true;
       cancelBtn.style.display = 'inline-flex';
-      const res = await fetch('/api/render', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          topic: document.getElementById('topic').value,
-          category: currentCat,
-          contentMode: document.getElementById('contentMode').value,
-          comedyIntensity: Number(document.getElementById('comedyIntensity').value),
-          absurdityLevel: Number(document.getElementById('absurdityLevel').value),
-          scientificRealism: Number(document.getElementById('scientificRealism').value),
-          voicePersonality: document.getElementById('voicePersonality').value,
-          ctaLine: document.getElementById('ctaLine').value,
-          visualBible: currentVisualBible,
-          scenePlans: currentScenePlans,
-          scenes,
-          lemoStyle: document.getElementById('lemoStyle').value,
-          transition: document.getElementById('transition').value,
-          pixelfx: document.getElementById('pixelfx').value,
-          physicsMode: document.getElementById('physicsMode').value,
-          layoutMode: document.getElementById('layoutMode').value,
-          voice: document.getElementById('voice').value,
-          sound: document.getElementById('sound').value,
-          sfx: document.getElementById('sfx').value,
-          watermark: document.getElementById('watermark').value
-        })
-      });
-      const { jobId } = await res.json();
-      activeJobId = jobId;
+      try {
+        const { jobId } = await apiFetch('/api/render', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            topic: document.getElementById('topic').value,
+            category: currentCat,
+            contentMode: document.getElementById('contentMode').value,
+            comedyIntensity: Number(document.getElementById('comedyIntensity').value),
+            absurdityLevel: Number(document.getElementById('absurdityLevel').value),
+            scientificRealism: Number(document.getElementById('scientificRealism').value),
+            voicePersonality: document.getElementById('voicePersonality').value,
+            ctaLine: document.getElementById('ctaLine').value,
+            visualBible: currentVisualBible,
+            scenePlans: currentScenePlans,
+            scenes,
+            lemoStyle: document.getElementById('lemoStyle').value,
+            transition: document.getElementById('transition').value,
+            pixelfx: document.getElementById('pixelfx').value,
+            physicsMode: document.getElementById('physicsMode').value,
+            layoutMode: document.getElementById('layoutMode').value,
+            voice: document.getElementById('voice').value,
+            sound: document.getElementById('sound').value,
+            sfx: document.getElementById('sfx').value,
+            watermark: document.getElementById('watermark').value
+          })
+        });
+        activeJobId = jobId;
+      } catch (err) {
+        btn.disabled = false;
+        cancelBtn.style.display = 'none';
+        document.getElementById('logs').innerHTML = `<span style="color:var(--danger);">Render Error: ${err.message}</span>`;
+        return;
+      }
+      const jobId = activeJobId;
       const timer = setInterval(async () => {
         const jr = await fetch(`/api/job/${jobId}`);
         const job = await jr.json();
@@ -904,6 +947,7 @@
       if (show) fetch('/api/gateway/status').then(r => r.json()).then(renderGatewayStatus).catch(() => {});
     }
 
+    checkHealth();
     connectGatewayStream();
     loadStyles().then(() => document.getElementById('btn-pick').click());
     loadGallery(true);

@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { STUDIO_DIR, DATA_DIR, JOBS_DIR, OUT_DIR, SHOTCRAFT_BGM_DIR, CHROME_EXECUTABLE_PATH } from './paths.mjs';
 import { researchAgent, factCheckAgent } from './research.mjs';
 import { runAgentPipeline } from './agents.mjs';
@@ -331,6 +330,7 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     };
     const resolvedChrome = CHROME_EXECUTABLE_PATH || (process.platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe') ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '');
     if (resolvedChrome) launchOpts.executablePath = resolvedChrome;
+    const { chromium } = await import('playwright-core');
     const browser = await chromium.launch(launchOpts);
     try {
       const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });

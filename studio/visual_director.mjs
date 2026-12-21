@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from './paths.mjs';
 
-const CACHE_DIR = path.resolve('k:/reels/studio/data/image_cache');
-fs.mkdirSync(CACHE_DIR, { recursive: true });
+const CACHE_DIR = path.join(DATA_DIR, 'image_cache');
+try { fs.mkdirSync(CACHE_DIR, { recursive: true }); } catch {}
 
 /**
  * Infers the visual world, period, characters, objects, and palette from any topic.

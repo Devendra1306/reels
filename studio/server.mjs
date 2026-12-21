@@ -2,19 +2,33 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawn } from 'node:child_process';
+import {
+  IS_SERVERLESS,
+  PROJECT_ROOT,
+  STUDIO_DIR,
+  PUBLIC_DIR,
+  JOBS_DIR,
+  OUT_DIR,
+  LEMO_STYLES_DIR,
+  SHOTCRAFT_BGM_DIR,
+  PIXELFX_SRC_DIR,
+  RAPIER_DIR,
+  CHROME_EXECUTABLE_PATH
+} from './paths.mjs';
 
-// Load backend .env files cleanly without overriding explicit process.env vars
-for (const envPath of [path.resolve('k:/reels/.env'), path.resolve('k:/reels/studio/.env')]) {
-  if (fs.existsSync(envPath)) {
-    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-      if (m && !(m[1] in process.env)) {
-        process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '').trim();
+// Load backend .env files cleanly without overriding explicit process.env vars (local dev only)
+if (!IS_SERVERLESS) {
+  for (const envPath of [path.join(PROJECT_ROOT, '.env'), path.join(STUDIO_DIR, '.env')]) {
+    if (fs.existsSync(envPath)) {
+      for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+        const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+        if (m && !(m[1] in process.env)) {
+          process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '').trim();
+        }
       }
     }
   }
 }
-import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { runAgentPipeline } from './agents.mjs';
 import { getTrendingTopics, refreshTopics, pickWeightedTopic, getTopicHistory } from './topics.mjs';
 import { researchAgent, factCheckAgent } from './research.mjs';
@@ -24,15 +38,7 @@ import { buildTopicAwareHtml } from './scene_renderer.mjs';
 import { getGeminiGateway } from './gemini_gateway.mjs';
 import { geminiRegenerateScene } from './gemini.mjs';
 
-const PORT = 3456;
-const STUDIO_DIR = path.resolve('k:/reels/studio');
-const PUBLIC_DIR = path.join(STUDIO_DIR, 'public');
-const JOBS_DIR = path.join(STUDIO_DIR, 'jobs');
-const OUT_DIR = path.resolve('k:/reels/out');
-const LEMO_STYLES_DIR = path.resolve('k:/reels/lemo-opuscar/styles');
-const SHOTCRAFT_BGM_DIR = path.resolve('k:/reels/video-shotcraft/assets/audio/bgm');
-const PIXELFX_SRC_DIR = path.resolve('k:/reels/pixelfx/src');
-const RAPIER_DIR = path.resolve('k:/reels/node_modules/@dimforge/rapier3d-compat/dist');
+const PORT = Number(process.env.PORT || 3456);
 
 const SHOTCRAFT_TRANSITIONS = ['whip-slide', 'iris-wipe', 'zoom-punch', 'crossfade'];
 
@@ -85,9 +91,10 @@ function pickSuitedStyle(category = 'ancient') {
   return list[Math.floor(Math.random() * list.length)] || 'shadow-puppet';
 }
 
-fs.mkdirSync(PUBLIC_DIR, { recursive: true });
-fs.mkdirSync(JOBS_DIR, { recursive: true });
-fs.mkdirSync(OUT_DIR, { recursive: true });
+try {
+  fs.mkdirSync(JOBS_DIR, { recursive: true });
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+} catch {}
 
 const TOPIC_BANK = {
   ancient: [
@@ -440,11 +447,11 @@ async function runRenderJob(jobId, payload) {
     const totalFrames = Math.round(FPS * totalDuration);
     job.totalFrames = totalFrames;
 
-    const browser = await chromium.launch({
-      executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-      headless: true,
-      args: ['--no-sandbox', '--disable-gpu-sandbox']
-    });
+    const launchOpts = { headless: true, args: ['--no-sandbox', '--disable-gpu-sandbox'] };
+    const resolvedChrome = CHROME_EXECUTABLE_PATH || (process.platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe') ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '');
+    if (resolvedChrome) launchOpts.executablePath = resolvedChrome;
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.launch(launchOpts);
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     await page.goto(`http://localhost:${PORT}/jobs/${jobId}/index.html`, { waitUntil: 'networkidle' });
 
@@ -539,19 +546,73 @@ async function _handleRequestInner(req, res) {
     return fs.createReadStream(fp).pipe(res);
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/health') {
+    const gw = getGeminiGateway();
+    const workerUrl = (process.env.RENDER_WORKER_URL || '').trim().replace(/\/$/, '');
+    let workerStatus = { mode: IS_SERVERLESS ? (workerUrl ? 'hybrid-remote' : 'serverless-only') : 'local-node', connected: !IS_SERVERLESS };
+    if (IS_SERVERLESS && workerUrl) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 3500);
+        const wr = await fetch(`${workerUrl}/api/health`, { signal: ctrl.signal });
+        clearTimeout(t);
+        workerStatus.connected = wr.ok;
+      } catch {
+        workerStatus.connected = false;
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({
+      status: 'ok',
+      version: '2.0.0',
+      environment: IS_SERVERLESS ? 'vercel-serverless' : 'local-node',
+      gemini: {
+        configured: gw.validation.valid,
+        configuredKeys: gw.config.credentials.length,
+        defaultModel: gw.config.models.default
+      },
+      renderWorker: workerStatus,
+      capabilities: {
+        tenglishFictionWriter: gw.validation.valid,
+        characterAnimation: true,
+        localRenderAvailable: !IS_SERVERLESS || workerStatus.connected
+      }
+    }));
+  }
+
+  const workerUrl = (process.env.RENDER_WORKER_URL || '').trim().replace(/\/$/, '');
+  const proxyToWorker = async (targetPath, method = req.method, rawBody = null) => {
+    const headers = { 'Content-Type': req.headers['content-type'] || 'application/json' };
+    if (process.env.RENDER_WORKER_SECRET) headers['x-worker-secret'] = process.env.RENDER_WORKER_SECRET;
+    if (req.headers.range) headers['range'] = req.headers.range;
+    const wRes = await fetch(`${workerUrl}${targetPath}`, {
+      method,
+      headers,
+      body: rawBody ? JSON.stringify(rawBody) : undefined
+    });
+    const ct = wRes.headers.get('content-type') || 'application/json';
+    res.writeHead(wRes.status, { 'Content-Type': ct });
+    const buf = Buffer.from(await wRes.arrayBuffer());
+    return res.end(buf);
+  };
+
   if (req.method === 'GET' && url.pathname === '/api/videos') {
-    const files = fs.readdirSync(OUT_DIR)
-      .filter((f) => f.endsWith('.mp4'))
-      .map((f) => {
-        const st = fs.statSync(path.join(OUT_DIR, f));
-        return { name: f, url: `/out/${f}`, sizeMB: (st.size / 1048576).toFixed(1), mtime: st.mtimeMs };
-      })
-      .sort((a, b) => b.mtime - a.mtime);
+    if (IS_SERVERLESS && workerUrl) return proxyToWorker('/api/videos', 'GET');
+    const files = fs.existsSync(OUT_DIR)
+      ? fs.readdirSync(OUT_DIR)
+          .filter((f) => f.endsWith('.mp4'))
+          .map((f) => {
+            const st = fs.statSync(path.join(OUT_DIR, f));
+            return { name: f, url: `/out/${f}`, sizeMB: (st.size / 1048576).toFixed(1), mtime: st.mtimeMs };
+          })
+          .sort((a, b) => b.mtime - a.mtime)
+      : [];
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ videos: files }));
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/out/')) {
+    if (IS_SERVERLESS && workerUrl) return proxyToWorker(url.pathname, 'GET');
     const filePath = path.join(OUT_DIR, path.basename(url.pathname));
     if (!fs.existsSync(filePath)) { res.writeHead(404); return res.end('Not found'); }
     const stat = fs.statSync(filePath);
@@ -575,9 +636,17 @@ async function _handleRequestInner(req, res) {
   if (req.method === 'GET' && url.pathname === '/api/styles') {
     const bgmTracks = fs.existsSync(SHOTCRAFT_BGM_DIR)
       ? fs.readdirSync(SHOTCRAFT_BGM_DIR).filter((f) => f.endsWith('.mp3')).map((f) => f.replace(/\.mp3$/, ''))
-      : [];
+      : ['cat-walk', 'tanpura', 'tech'];
+    const lemo = getAllLemoStyles();
+    const pfx = getAvailablePixelfx();
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ styles: getAllLemoStyles(), suited: SUITED_STYLES, transitions: SHOTCRAFT_TRANSITIONS, bgmTracks, pixelfxList: getAvailablePixelfx() }));
+    return res.end(JSON.stringify({
+      styles: lemo.length ? lemo : SUITED_STYLES.whatif,
+      suited: SUITED_STYLES,
+      transitions: SHOTCRAFT_TRANSITIONS,
+      bgmTracks,
+      pixelfxList: pfx.length ? pfx : SUITED_PIXELFX.whatif
+    }));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/topics/trending') {
@@ -748,6 +817,18 @@ async function _handleRequestInner(req, res) {
 
   if (req.method === 'POST' && url.pathname === '/api/render') {
     const body = await readJson(req);
+    if (IS_SERVERLESS) {
+      if (workerUrl) return proxyToWorker('/api/render', 'POST', body);
+      res.writeHead(501, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({
+        error: 'Video rendering requires the local or Docker Node rendering worker (set RENDER_WORKER_URL on Vercel or run node studio/server.mjs locally).'
+      }));
+    }
+    const expectedSecret = (process.env.RENDER_WORKER_SECRET || '').trim();
+    if (expectedSecret && req.headers['x-worker-secret'] !== expectedSecret) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Invalid worker secret' }));
+    }
     const jobId = `job-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     createProductionRecord(jobId);
     runProductionPipeline({ jobId, payload: body, topicBank: TOPIC_BANK, buildHtml: buildTopicAwareHtml, port: PORT });
@@ -756,6 +837,7 @@ async function _handleRequestInner(req, res) {
   }
 
   if (req.method === 'POST' && url.pathname.startsWith('/api/job/') && url.pathname.endsWith('/cancel')) {
+    if (IS_SERVERLESS && workerUrl) return proxyToWorker(url.pathname, 'POST');
     const parts = url.pathname.split('/');
     const id = parts[3];
     const ok = cancelJob(id);
@@ -764,9 +846,10 @@ async function _handleRequestInner(req, res) {
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/job/')) {
+    if (IS_SERVERLESS && workerUrl) return proxyToWorker(url.pathname, 'GET');
     const id = url.pathname.split('/').pop();
     const job = getJob(id);
-    if (!job) { res.writeHead(404); return res.end('{}'); }
+    if (!job) { res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'Job not found' })); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(job));
   }
