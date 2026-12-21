@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="te">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+  <title>Nano Banana 3 — Telugu Tech Reel</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #1E1C1A;
+      font-family: 'Segoe UI', 'Nirmala UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #stage {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+    }
+    .beat {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      will-change: transform, clip-path, opacity;
+    }
+    .dot-grid {
+      position: absolute;
+      inset: -60px;
+      background-image: radial-gradient(circle, rgba(22,22,26,0.12) 2.5px, transparent 2.5px);
+      background-size: 36px 36px;
+      pointer-events: none;
+    }
+    .dot-grid.light {
+      background-image: radial-gradient(circle, rgba(255,255,255,0.14) 2.5px, transparent 2.5px);
+    }
+
+    /* Top Chrome (y: 92..184) */
+    #top-chrome {
+      position: absolute;
+      top: 92px;
+      left: 64px;
+      right: 64px;
+      height: 92px;
+      z-index: 50;
+      pointer-events: none;
+    }
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .pill-tag {
+      font-family: 'Consolas', monospace;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      padding: 12px 24px;
+      border-radius: 999px;
+      background: rgba(22, 22, 26, 0.85);
+      color: #FFFFFF;
+      border: 2px solid rgba(255,255,255,0.2);
+    }
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.25);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #FFE8A3;
+      border-radius: 999px;
+    }
+
+    /* Safe Content Zone */
+    .safe-content {
+      position: absolute;
+      left: 64px;
+      right: 64px;
+      top: 260px;
+      height: 1160px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+    .display-xl {
+      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-size: 108px;
+      line-height: 1.03;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .display-lg {
+      font-family: 'Impact', 'Arial Black', sans-serif;
+      font-size: 84px;
+      line-height: 1.06;
+      text-transform: uppercase;
+    }
+    .card {
+      width: 100%;
+      border-radius: 32px;
+      padding: 48px 44px;
+      box-shadow: 0 24px 50px rgba(40, 30, 20, 0.22);
+    }
+    .stamp-badge {
+      display: inline-block;
+      padding: 22px 42px;
+      border-radius: 24px;
+      font-family: 'Impact', sans-serif;
+      font-size: 96px;
+      letter-spacing: 2px;
+      background: #16161A;
+      color: #FFE8A3;
+      border: 6px solid #FFFFFF;
+      box-shadow: 0 22px 44px rgba(0,0,0,0.3);
+      margin-top: 32px;
+    }
+    .strike-wrap {
+      position: relative;
+      display: inline-block;
+      font-family: 'Impact', sans-serif;
+      font-size: 72px;
+      color: #7A746C;
+      margin-bottom: 36px;
+    }
+    .strike-line {
+      position: absolute;
+      left: -16px;
+      right: -16px;
+      top: 50%;
+      height: 14px;
+      background: #E5484D;
+      border-radius: 8px;
+      transform-origin: left center;
+    }
+    .terminal-box {
+      width: 100%;
+      background: #121110;
+      border: 2px solid #35312D;
+      border-radius: 28px;
+      padding: 42px;
+      text-align: left;
+      font-family: 'Consolas', monospace;
+      color: #F3EFE7;
+      box-shadow: 0 24px 50px rgba(0,0,0,0.45);
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      background: rgba(255,255,255,0.06);
+      padding: 24px 28px;
+      border-radius: 20px;
+      margin-top: 22px;
+      font-family: 'Segoe UI', sans-serif;
+      font-size: 36px;
+      font-weight: 700;
+    }
+    .check-dot {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: #16A34A;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      flex-shrink: 0;
+    }
+    .chip-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      width: 100%;
+      margin-top: 36px;
+    }
+    .platform-chip {
+      background: rgba(255,255,255,0.08);
+      border: 2px solid rgba(255,232,163,0.35);
+      border-radius: 24px;
+      padding: 28px 36px;
+      font-size: 40px;
+      font-weight: 700;
+      color: #FFFFFF;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Subtitle + Waveform */
+    #subtitle-zone {
+      position: absolute;
+      left: 64px;
+      right: 64px;
+      top: 1455px;
+      height: 150px;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 16px;
+      pointer-events: none;
+    }
+    .waveform {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+    }
+    .wave-bar {
+      width: 8px;
+      border-radius: 4px;
+      background: #FFE8A3;
+    }
+    .subtitle-pill {
+      background: rgba(22, 22, 26, 0.92);
+      color: #FFFFFF;
+      padding: 20px 36px;
+      border-radius: 24px;
+      font-family: 'Nirmala UI', 'Segoe UI', sans-serif;
+      font-size: 38px;
+      font-weight: 700;
+      line-height: 1.3;
+      text-align: center;
+      border: 2px solid rgba(255,255,255,0.18);
+      box-shadow: 0 16px 32px rgba(0,0,0,0.28);
+    }
+
+    /* Follow Card */
+    .follow-card {
+      position: relative;
+      background: #FFFFFF;
+      color: #16161A;
+      border-radius: 34px;
+      padding: 56px 48px;
+      width: 100%;
+      box-shadow: 0 28px 60px rgba(22,22,26,0.2);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+    .avatar-ring {
+      width: 150px;
+      height: 150px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #FF4D2E, #2B3BFF);
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .avatar-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #16161A;
+      color: #FFE8A3;
+      font-family: 'Impact', sans-serif;
+      font-size: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .follow-btn {
+      margin-top: 10px;
+      padding: 22px 72px;
+      border-radius: 999px;
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="top-chrome">
+      <div class="top-row">
+        <div class="pill-tag">GOOGLE AI // DEC 2026</div>
+        <div class="pill-tag">@telugureels</div>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+    </div>
+
+    <!-- BEAT 0: Hook (0.0 - 2.5s) -->
+    <div class="beat" id="beat-0" style="background:#FF4D2E; color:#FFFFFF; z-index:1;">
+      <div class="dot-grid light" id="grid-0"></div>
+      <div class="safe-content" id="content-0">
+        <div class="display-xl" style="color:#FFFFFF;">PHOTOSHOP<br/>KILLER?</div>
+        <div class="stamp-badge" id="stamp-0">NANO BANANA 3</div>
+        <div style="margin-top:38px; font-size:40px; font-weight:700; color:#FFE8A3;">
+          Google DeepMind's New Image Model
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 1: Precision Segmentation (2.5 - 5.0s) -->
+    <div class="beat" id="beat-1" style="background:#F3EFE7; color:#16161A; z-index:2;">
+      <div class="dot-grid" id="grid-1"></div>
+      <div class="safe-content" id="content-1">
+        <div class="strike-wrap">
+          REDRAW WHOLE IMAGE
+          <div class="strike-line" id="strike-1"></div>
+        </div>
+        <div class="card" id="card-1" style="background:#FFFFFF; border: 4px solid #16161A;">
+          <div style="font-family:'Consolas',monospace; font-size:28px; color:#FF4D2E; font-weight:700; margin-bottom:14px;">
+            OBJECT SEGMENTATION
+          </div>
+          <div class="display-lg" style="color:#16161A;">PIXEL-LOCKED<br/>EDITS</div>
+          <div style="margin-top:20px; font-size:36px; color:#4A453E; font-weight:600; line-height:1.35;">
+            Tap or prompt one object —<br/>rest of the scene stays 100% intact.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 2: Layer Decomposition & SVG (5.0 - 7.5s) -->
+    <div class="beat" id="beat-2" style="background:#1E1C1A; color:#FFFFFF; z-index:3;">
+      <div class="dot-grid light" id="grid-2"></div>
+      <div class="safe-content" id="content-2">
+        <div class="terminal-box">
+          <div style="font-size:28px; color:#FFE8A3; margin-bottom:18px;">
+            &gt; <span id="typed-2"></span><span id="caret-2">|</span>
+          </div>
+          <div class="check-row" id="chk-0"><div class="check-dot">&#10003;</div><span>Split into 3–6 Visual Layers</span></div>
+          <div class="check-row" id="chk-1"><div class="check-dot">&#10003;</div><span>Editable &lt;svg&gt; Vector Export</span></div>
+          <div class="check-row" id="chk-2"><div class="check-dot">&#10003;</div><span>Exact Hex Codes &amp; Fonts</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 3: Alpha Transparency & 8K (7.5 - 10.0s) -->
+    <div class="beat" id="beat-3" style="background:#2B3BFF; color:#FFFFFF; z-index:4;">
+      <div class="dot-grid light" id="grid-3"></div>
+      <div class="safe-content" id="content-3">
+        <div style="font-family:'Consolas',monospace; font-size:32px; color:#FFE8A3; font-weight:700; margin-bottom:16px;">
+          ULTRA-HD OUTPUT
+        </div>
+        <div class="display-xl" id="counter-3" style="font-size:170px; color:#FFE8A3; font-variant-numeric:tabular-nums;">0K</div>
+        <div class="display-lg" style="margin-top:16px; color:#FFFFFF;">NATIVE ALPHA<br/>TRANSPARENCY</div>
+        <div style="margin-top:28px; font-size:36px; color:rgba(255,255,255,0.92); font-weight:600;">
+          Direct Transparent PNGs &amp; Game Sprites
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 4: Where to Use It (10.0 - 12.5s) -->
+    <div class="beat" id="beat-4" style="background:#1E1C1A; color:#FFFFFF; z-index:5;">
+      <div class="dot-grid light" id="grid-4"></div>
+      <div class="safe-content" id="content-4">
+        <div class="display-lg" style="color:#FFE8A3;">ROLLING OUT NOW</div>
+        <div class="chip-grid">
+          <div class="platform-chip" id="chip-0"><span>Gemini App &amp; Search</span><span style="color:#16A34A;">LIVE</span></div>
+          <div class="platform-chip" id="chip-1"><span>Google AI Studio</span><span style="color:#16A34A;">API</span></div>
+          <div class="platform-chip" id="chip-2"><span>Vertex AI &amp; Antigravity</span><span style="color:#FFE8A3;">PRO</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BEAT 5: CTA FollowCard (12.5 - 15.0s) -->
+    <div class="beat" id="beat-5" style="background:#F3EFE7; color:#16161A; z-index:6;">
+      <div class="dot-grid" id="grid-5"></div>
+      <div class="safe-content" id="content-5">
+        <div class="follow-card">
+          <div class="avatar-ring">
+            <div class="avatar-inner">AI</div>
+          </div>
+          <div style="font-family:'Impact',sans-serif; font-size:62px; letter-spacing:1px;">@TELUGUREELS</div>
+          <div style="font-size:34px; color:#7A746C; font-weight:600;">Daily Telugu AI &amp; Tech Updates</div>
+          <div class="follow-btn" id="follow-btn-5">Follow</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="subtitle-zone">
+      <div class="waveform" id="waveform"></div>
+      <div class="subtitle-pill" id="subtitle-pill"></div>
+    </div>
+  </div>
+
+  <script>
+    const TOTAL_DURATION = 22.94;
+    const BEAT_STARTS = [0, 3.312, 7.392, 11.400, 15.600, 18.984];
+    const BEAT_ENDS = [3.312, 7.392, 11.400, 15.600, 18.984, 22.94];
+    const OVERLAP = 0.35;
+    const NUM_BEATS = 6;
+
+    const SUBTITLES = [
+      'గూగుల్ కొత్త AI — Nano Banana 3 వచ్చేసింది!',
+      'ఒక్క ఆబ్జెక్ట్ మాత్రమే ఎడిట్ — మిగతా ఫోటో సేఫ్!',
+      'ఫ్లాట్ ఇమేజ్‌ని 6 లేయర్స్ & SVG గా మార్చేస్తుంది!',
+      'డైరెక్ట్ Transparent PNG + 8K అప్‌స్కేలింగ్!',
+      'Gemini App & AI Studio లో ఇప్పుడే ట్రై చేయండి!',
+      'రోజూ Telugu AI అప్‌డేట్స్ కోసం Follow అవ్వండి!'
+    ];
+
+    const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+    const easeOutCubic = (x) => 1 - Math.pow(1 - clamp(x), 3);
+
+    const wf = document.getElementById('waveform');
+    for (let i = 0; i < 18; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'wave-bar';
+      bar.id = 'wb-' + i;
+      wf.appendChild(bar);
+    }
+
+    window.__SET_TIME__ = function(t) {
+      t = clamp(t, 0, TOTAL_DURATION);
+
+      document.getElementById('progress-fill').style.width = ((t / TOTAL_DURATION) * 100).toFixed(3) + '%';
+
+      let activeIdx = 0;
+      for (let i = 0; i < NUM_BEATS; i++) {
+        if (t >= BEAT_STARTS[i]) activeIdx = i;
+      }
+      document.getElementById('subtitle-pill').textContent = SUBTITLES[activeIdx];
+
+      for (let i = 0; i < 18; i++) {
+        const h = 8 + Math.abs(Math.sin(t * 7.5 + i * 0.65)) * 24;
+        document.getElementById('wb-' + i).style.height = h.toFixed(1) + 'px';
+      }
+
+      for (let i = 0; i < NUM_BEATS; i++) {
+        const start = BEAT_STARTS[i];
+        const beatLen = BEAT_ENDS[i] - start;
+        const el = document.getElementById('beat-' + i);
+        const content = document.getElementById('content-' + i);
+        const grid = document.getElementById('grid-' + i);
+
+        if (i === 0) {
+          el.style.clipPath = 'inset(0% 0 0 0)';
+          el.style.opacity = '1';
+        } else {
+          const enterK = easeOutCubic((t - start) / OVERLAP);
+          if (t < start) {
+            el.style.clipPath = 'inset(100% 0 0 0)';
+            el.style.opacity = '0';
+          } else {
+            const topPct = (1 - enterK) * 100;
+            el.style.clipPath = `inset(${topPct.toFixed(2)}% 0 0 0)`;
+            el.style.opacity = '1';
+          }
+        }
+
+        const localT = clamp((t - start) / beatLen, 0, 1);
+        const scale = 1.0 + 0.035 * localT;
+        const floatY = Math.sin(t * 2.4 + i) * 8;
+        content.style.transform = `scale(${scale.toFixed(4)}) translateY(${floatY.toFixed(2)}px)`;
+        grid.style.transform = `translate(${(t * 14 % 36).toFixed(2)}px, ${(t * 10 % 36).toFixed(2)}px)`;
+      }
+
+      // Beat 0 Stamp
+      const kStamp = easeOutCubic((t - 0.35) / 0.35);
+      const stampScale = 1.8 - 0.8 * kStamp;
+      document.getElementById('stamp-0').style.transform = `scale(${stampScale.toFixed(3)}) rotate(-4deg)`;
+      document.getElementById('stamp-0').style.opacity = kStamp.toFixed(3);
+
+      // Beat 1 Strike + Card Drop
+      const t1 = t - BEAT_STARTS[1];
+      const kStrike = easeOutCubic((t1 - 0.25) / 0.35);
+      document.getElementById('strike-1').style.transform = `rotate(-4deg) scaleX(${kStrike.toFixed(3)})`;
+      const kDrop = easeOutCubic((t1 - 0.45) / 0.4);
+      document.getElementById('card-1').style.transform = `translateY(${((1 - kDrop) * -90).toFixed(1)}px)`;
+      document.getElementById('card-1').style.opacity = kDrop.toFixed(3);
+
+      // Beat 2 Typed + Checks
+      const t2 = t - BEAT_STARTS[2];
+      const cmd = 'nanoBanana3.decompose("svg")';
+      const charCount = Math.floor(clamp(t2 / 0.9) * cmd.length);
+      document.getElementById('typed-2').textContent = cmd.slice(0, charCount);
+      document.getElementById('caret-2').style.opacity = (Math.floor(t * 4) % 2 === 0) ? '1' : '0';
+      for (let c = 0; c < 3; c++) {
+        const ck = easeOutCubic((t2 - (0.55 + c * 0.45)) / 0.3);
+        const row = document.getElementById('chk-' + c);
+        row.style.opacity = ck.toFixed(3);
+        row.style.transform = `translateX(${((1 - ck) * 40).toFixed(1)}px)`;
+      }
+
+      // Beat 3 Counter (0K -> 8K)
+      const t3 = t - BEAT_STARTS[3];
+      const kCount = easeOutCubic(t3 / 1.2);
+      document.getElementById('counter-3').textContent = Math.round(kCount * 8) + 'K';
+
+      // Beat 4 Chips stagger
+      const t4 = t - BEAT_STARTS[4];
+      for (let c = 0; c < 3; c++) {
+        const ck = easeOutCubic((t4 - (0.25 + c * 0.35)) / 0.35);
+        const chip = document.getElementById('chip-' + c);
+        chip.style.opacity = ck.toFixed(3);
+        chip.style.transform = `translateY(${((1 - ck) * 35).toFixed(1)}px)`;
+      }
+
+      // Beat 5 FollowCard flip
+      const t5 = t - BEAT_STARTS[5];
+      const btn = document.getElementById('follow-btn-5');
+      if (t5 >= 1.0) {
+        btn.textContent = 'Following ✓';
+        btn.style.background = '#16A34A';
+        btn.style.color = '#FFFFFF';
+      } else {
+        btn.textContent = 'Follow';
+        btn.style.background = '#FF4D2E';
+        btn.style.color = '#FFFFFF';
+      }
+    };
+
+    window.__SET_TIME__(0);
+  </script>
+</body>
+</html>

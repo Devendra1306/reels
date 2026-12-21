@@ -1,0 +1,41 @@
+# Secrets & Environment Variables
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.safetensors
+*secret*
+*credentials*
+
+# Dependencies & Python caches
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Cloned third-party creative engines (re-clone via README.md)
+lemo-opuscar/
+video-shotcraft/
+pixelfx/
+librosa/
+react-three-rapier/
+reel-ui-studio/
+
+# Generated videos, temp frames, audio, reference media & runtime DBs
+out/
+refrences/
+studio/jobs/
+studio/data/
+studio/voices/*.onnx
+*/frames/
+*.mp4
+*.wav
+*.mp3
+*.zip
+*.onnx
+
+# OS files
+.DS_Store
+Thumbs.db

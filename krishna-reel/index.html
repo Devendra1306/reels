@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="te">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+  <title>Krishna Secret Facts — @manacontentbro</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #090A12;
+      font-family: 'Segoe UI', 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #stage {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+    }
+    .scene {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      opacity: 0;
+    }
+    .cam {
+      position: absolute;
+      inset: -40px;
+      width: 1160px;
+      height: 2000px;
+      transform-origin: center center;
+      will-change: transform;
+    }
+    /* Subtle @manacontentbro top-left watermark matching reference */
+    #watermark {
+      position: absolute;
+      left: 46px;
+      top: 46px;
+      z-index: 60;
+      font-family: 'Segoe UI', sans-serif;
+      font-size: 34px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.58);
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+      letter-spacing: 0.5px;
+      pointer-events: none;
+    }
+    /* Tenglish Lower-Third Captions — NO background box, word-by-word #F59E0B highlight */
+    #caption-wrap {
+      position: absolute;
+      left: 84px;
+      right: 84px;
+      bottom: 340px;
+      z-index: 60;
+      text-align: center;
+      pointer-events: none;
+    }
+    #caption-text {
+      font-family: 'Segoe UI', sans-serif;
+      font-size: 42px;
+      font-weight: 800;
+      line-height: 1.38;
+      color: #FFFFFF;
+      text-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.98),
+        0 0 18px rgba(0, 0, 0, 0.9),
+        0 1px 2px rgba(0, 0, 0, 1);
+    }
+    .w-active { color: #F59E0B; }
+    .w-done   { color: #FFFFFF; }
+    .w-next   { color: rgba(255, 255, 255, 0.82); }
+
+    /* Vignette for cinematic depth */
+    #vignette {
+      position: absolute;
+      inset: 0;
+      z-index: 45;
+      pointer-events: none;
+      background: radial-gradient(circle at 50% 45%, transparent 48%, rgba(5, 6, 12, 0.65) 100%);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="watermark">@manacontentbro</div>
+
+    <!-- SCENE 0: Moonlit Vrindavan Hook -->
+    <div class="scene" id="scene-0">
+      <div class="cam" id="cam-0">
+        <svg width="1160" height="2000" viewBox="0 0 1160 2000">
+          <defs>
+            <linearGradient id="sky0" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#070B24"/>
+              <stop offset="55%" stop-color="#13204F"/>
+              <stop offset="100%" stop-color="#091128"/>
+            </linearGradient>
+            <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#FFF7D6" stop-opacity="1"/>
+              <stop offset="35%" stop-color="#FDE68A" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="#13204F" stop-opacity="0"/>
+            </radialGradient>
+            <filter id="blurBg"><feGaussianBlur stdDeviation="4"/></filter>
+          </defs>
+          <rect width="1160" height="2000" fill="url(#sky0)"/>
+          <!-- Moon + Halo -->
+          <circle cx="820" cy="390" r="240" fill="url(#moonGlow)"/>
+          <circle cx="820" cy="390" r="88" fill="#FFFBEB"/>
+          <!-- Distant blurred hills/palace -->
+          <path d="M0 1180 Q280 1040 580 1140 T1160 1100 L1160 1400 L0 1400 Z" fill="#0B1330" filter="url(#blurBg)"/>
+          <!-- Yamuna River -->
+          <rect x="0" y="1320" width="1160" height="260" fill="#0D1F4A"/>
+          <ellipse cx="820" cy="1420" rx="140" ry="18" fill="#FDE68A" opacity="0.25"/>
+          <!-- Foreground bank + Kadamba Tree -->
+          <path d="M0 1510 Q540 1450 1160 1530 L1160 2000 L0 2000 Z" fill="#060A17"/>
+          <path d="M120 1600 Q180 1050 260 720 Q360 660 520 710 Q420 760 290 830 Q250 1200 220 1620 Z" fill="#050812"/>
+          <!-- Krishna Silhouette with Flute & Peacock Feather -->
+          <g transform="translate(560, 1070)">
+            <!-- Aura -->
+            <circle cx="0" cy="120" r="190" fill="url(#moonGlow)" opacity="0.35"/>
+            <!-- Body -->
+            <path d="M-26 95 Q0 75 26 95 L38 280 L-38 280 Z" fill="#0B1020" stroke="#F59E0B" stroke-width="2"/>
+            <!-- Dhoti -->
+            <path d="M-38 280 L38 280 L55 460 L-10 460 L-22 360 L-45 460 Z" fill="#D97706" opacity="0.85"/>
+            <!-- Head + Crown + Feather -->
+            <circle cx="0" cy="52" r="34" fill="#1E293B"/>
+            <path d="M-24 28 L0 -16 L24 28 Z" fill="#F59E0B"/>
+            <path d="M10 -12 Q45 -65 65 -35 Q45 0 12 -4 Z" fill="#22D3EE"/>
+            <circle cx="48" cy="-38" r="8" fill="#1D4ED8"/>
+            <!-- Flute -->
+            <line x1="-15" y1="78" x2="125" y2="108" stroke="#FDE68A" stroke-width="8" stroke-linecap="round"/>
+          </g>
+          <!-- Fireflies -->
+          <g id="fireflies-0"></g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- SCENE 1: Flute Left Behind (Warm Dusk + Mathura Palace) -->
+    <div class="scene" id="scene-1">
+      <div class="cam" id="cam-1">
+        <svg width="1160" height="2000" viewBox="0 0 1160 2000">
+          <defs>
+            <linearGradient id="sky1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1E1436"/>
+              <stop offset="55%" stop-color="#5B2438"/>
+              <stop offset="100%" stop-color="#1A0F14"/>
+            </linearGradient>
+            <radialGradient id="fluteGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.8"/>
+              <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="1160" height="2000" fill="url(#sky1)"/>
+          <!-- Blurred distant Mathura Palace -->
+          <g filter="url(#blurBg)" opacity="0.75">
+            <rect x="650" y="680" width="380" height="520" fill="#1B1026"/>
+            <path d="M680 680 Q840 520 1000 680 Z" fill="#1B1026"/>
+            <rect x="720" y="760" width="36" height="54" fill="#FBBF24"/>
+            <rect x="810" y="760" width="36" height="54" fill="#FBBF24"/>
+            <rect x="900" y="760" width="36" height="54" fill="#FBBF24"/>
+          </g>
+          <!-- Ground -->
+          <path d="M0 1260 Q580 1180 1160 1280 L1160 2000 L0 2000 Z" fill="#140C10"/>
+          <!-- Glowing Golden Flute on Stone -->
+          <circle cx="420" cy="1340" r="180" fill="url(#fluteGlow)"/>
+          <ellipse cx="420" cy="1380" rx="170" ry="42" fill="#291B18"/>
+          <line x1="280" y1="1360" x2="560" y2="1325" stroke="#FDE68A" stroke-width="16" stroke-linecap="round"/>
+          <circle cx="350" cy="1351" r="4" fill="#78350F"/>
+          <circle cx="385" cy="1347" r="4" fill="#78350F"/>
+          <circle cx="420" cy="1342" r="4" fill="#78350F"/>
+          <circle cx="455" cy="1338" r="4" fill="#78350F"/>
+          <!-- Peacock feather beside flute -->
+          <path d="M510 1330 Q570 1280 595 1305 Q560 1335 510 1330 Z" fill="#10B981"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- SCENE 2: Sandipani Ashram — 64 Arts in 64 Days -->
+    <div class="scene" id="scene-2">
+      <div class="cam" id="cam-2">
+        <svg width="1160" height="2000" viewBox="0 0 1160 2000">
+          <defs>
+            <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1A0E07"/>
+              <stop offset="60%" stop-color="#3B1D0E"/>
+              <stop offset="100%" stop-color="#120904"/>
+            </linearGradient>
+            <radialGradient id="lampGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.75"/>
+              <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="1160" height="2000" fill="url(#bg2)"/>
+          <!-- Temple Pillars -->
+          <rect x="90" y="180" width="90" height="1700" fill="#2A1409"/>
+          <rect x="980" y="180" width="90" height="1700" fill="#2A1409"/>
+          <!-- Hanging Oil Lamps -->
+          <circle cx="290" cy="480" r="130" fill="url(#lampGlow)"/>
+          <circle cx="870" cy="480" r="130" fill="url(#lampGlow)"/>
+          <line x1="290" y1="0" x2="290" y2="470" stroke="#78350F" stroke-width="6"/>
+          <ellipse cx="290" cy="480" rx="34" ry="14" fill="#D97706"/>
+          <circle cx="290" cy="462" r="10" fill="#FEF08A"/>
+          <line x1="870" y1="0" x2="870" y2="470" stroke="#78350F" stroke-width="6"/>
+          <ellipse cx="870" cy="480" rx="34" ry="14" fill="#D97706"/>
+          <circle cx="870" cy="462" r="10" fill="#FEF08A"/>
+          <!-- Central Glowing Chakra + 64 Days Callout -->
+          <circle cx="580" cy="860" r="240" fill="url(#lampGlow)"/>
+          <text x="580" y="830" text-anchor="middle" fill="#FDE68A" font-family="Impact" font-size="148" letter-spacing="4">64 DAYS</text>
+          <text x="580" y="930" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI" font-weight="800" font-size="48" letter-spacing="3">64 ARTS MASTERED</text>
+          <!-- Palm-leaf Scrolls on Floor -->
+          <rect x="330" y="1140" width="500" height="90" rx="45" fill="#92400E" stroke="#F59E0B" stroke-width="4"/>
+          <line x1="390" y1="1175" x2="770" y2="1175" stroke="#FDE68A" stroke-width="4" opacity="0.6"/>
+          <line x1="390" y1="1198" x2="710" y2="1198" stroke="#FDE68A" stroke-width="4" opacity="0.6"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- SCENE 3: Golden Dwarka Built in One Night -->
+    <div class="scene" id="scene-3">
+      <div class="cam" id="cam-3">
+        <svg width="1160" height="2000" viewBox="0 0 1160 2000">
+          <defs>
+            <linearGradient id="sky3" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#051322"/>
+              <stop offset="50%" stop-color="#0D344E"/>
+              <stop offset="100%" stop-color="#041926"/>
+            </linearGradient>
+            <linearGradient id="goldTower" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#FEF08A"/>
+              <stop offset="50%" stop-color="#F59E0B"/>
+              <stop offset="100%" stop-color="#92400E"/>
+            </linearGradient>
+          </defs>
+          <rect width="1160" height="2000" fill="url(#sky3)"/>
+          <!-- Golden City Spires -->
+          <g id="dwarka-city">
+            <rect x="240" y="840" width="130" height="440" fill="url(#goldTower)" opacity="0.85"/>
+            <polygon points="240,840 305,710 370,840" fill="#FDE68A"/>
+            <rect x="460" y="680" width="240" height="600" fill="url(#goldTower)"/>
+            <polygon points="460,680 580,470 700,680" fill="#FEF08A"/>
+            <rect x="780" y="810" width="140" height="470" fill="url(#goldTower)" opacity="0.85"/>
+            <polygon points="780,810 850,670 920,810" fill="#FDE68A"/>
+            <!-- Lit windows -->
+            <rect x="530" y="760" width="32" height="50" fill="#FFFBEB"/>
+            <rect x="598" y="760" width="32" height="50" fill="#FFFBEB"/>
+            <rect x="530" y="860" width="32" height="50" fill="#FFFBEB"/>
+            <rect x="598" y="860" width="32" height="50" fill="#FFFBEB"/>
+          </g>
+          <!-- Shimmering Ocean Waves -->
+          <path d="M0 1240 Q290 1190 580 1240 T1160 1240 L1160 2000 L0 2000 Z" fill="#072B40" opacity="0.92"/>
+          <path d="M0 1320 Q290 1270 580 1320 T1160 1320 L1160 2000 L0 2000 Z" fill="#041C2B" opacity="0.95"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- SCENE 4: Golden-Hour Forest Silhouette (Jara & Vali Karma) -->
+    <div class="scene" id="scene-4">
+      <div class="cam" id="cam-4">
+        <svg width="1160" height="2000" viewBox="0 0 1160 2000">
+          <defs>
+            <linearGradient id="sky4" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3B1518"/>
+              <stop offset="55%" stop-color="#D97706"/>
+              <stop offset="100%" stop-color="#FDE68A"/>
+            </linearGradient>
+          </defs>
+          <rect width="1160" height="2000" fill="url(#sky4)"/>
+          <!-- Dramatic Peepal Tree Silhouette -->
+          <path d="M0 0 L420 0 Q390 480 340 1350 L1160 1350 L1160 2000 L0 2000 Z" fill="#140806"/>
+          <path d="M350 420 Q650 260 920 440 Q720 480 420 560 Z" fill="#140806"/>
+          <!-- Glowing Karmic Chakra in Sky -->
+          <circle cx="800" cy="840" r="140" fill="none" stroke="#FFFBEB" stroke-width="6" stroke-dasharray="24 14" opacity="0.75"/>
+          <circle cx="800" cy="840" r="45" fill="#FFFBEB" opacity="0.9"/>
+          <!-- Arrow Streak -->
+          <line id="arrow-4" x1="1080" y1="1050" x2="540" y2="1290" stroke="#FEF08A" stroke-width="7" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- SCENE 5: Warm Diya Closing Question (Inspired by ref-071.jpg) -->
+    <div class="scene" id="scene-5">
+      <div class="cam" id="cam-5">
+        <svg width="1160" height="2000" viewBox="0 0 1160 2000">
+          <defs>
+            <linearGradient id="bg5" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#120918"/>
+              <stop offset="60%" stop-color="#2B1410"/>
+              <stop offset="100%" stop-color="#0D0608"/>
+            </linearGradient>
+            <radialGradient id="diyaGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.95"/>
+              <stop offset="40%" stop-color="#F59E0B" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="#2B1410" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="1160" height="2000" fill="url(#bg5)"/>
+          <!-- Ornate Temple Archway -->
+          <path d="M180 1600 L180 620 Q580 340 980 620 L980 1600" fill="none" stroke="#92400E" stroke-width="38"/>
+          <path d="M220 1600 L220 650 Q580 390 940 650 L940 1600" fill="#1C0D0C" opacity="0.8"/>
+          <!-- Flickering Diya / Oil Lamp -->
+          <circle id="diya-halo" cx="580" cy="960" r="320" fill="url(#diyaGlow)"/>
+          <path d="M510 1010 Q580 1070 650 1010 Z" fill="#D97706"/>
+          <path id="diya-flame" d="M580 910 Q610 970 580 1005 Q550 970 580 910 Z" fill="#FEF08A"/>
+          <text x="580" y="760" text-anchor="middle" fill="#FDE68A" font-family="Impact" font-size="64" letter-spacing="3">@MANACONTENTBRO</text>
+        </svg>
+      </div>
+    </div>
+
+    <div id="vignette"></div>
+
+    <!-- Lower-third Tenglish word-by-word captions -->
+    <div id="caption-wrap">
+      <div id="caption-text"></div>
+    </div>
+  </div>
+
+  <script>
+    const TOTAL_DURATION = 48.10;
+    const SCENE_STARTS = [0, 6.160, 15.280, 22.240, 30.720, 41.920];
+    const SCENE_ENDS   = [6.160, 15.280, 22.240, 30.720, 41.920, 48.100];
+
+    const CAPTIONS = [
+      'Sri Krishnudi gurinchi chala mandhiki teliyani 4 shocking rahasyaalu meeku telusaa?',
+      'Vrindavanam vadhili vellina tharvaatha, Krishnudu malli eppuduu venuvu vaayinchaledhu.',
+      'Sandipani ashramamlo kevalam 64 rojullone, 64 vidhyalanu nerchukunnaadu!',
+      'Vishwakarma sahaayamtho, samudram madhyalo bangaaru Dwarkanu okka raathrilo nirminchaadu.',
+      'Treta Yugamlo Valiki ichina maata kosam, Jara baanamtho Krishnudu avathaaram chaalinchaadu!',
+      'Ee naalugu rahasyaalalo... meeru ippude modhatisaari vinnadhi enti?'
+    ];
+
+    const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+
+    // Deterministic fireflies for Scene 0
+    const ffGroup = document.getElementById('fireflies-0');
+    const fireflies = [];
+    for (let i = 0; i < 24; i++) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('r', String(3 + (i % 4)));
+      c.setAttribute('fill', '#FDE68A');
+      ffGroup.appendChild(c);
+      fireflies.push({
+        el: c,
+        bx: (i * 173) % 1100 + 30,
+        by: 700 + ((i * 239) % 750),
+        speed: 1.2 + (i % 5) * 0.35,
+        phase: i * 0.9
+      });
+    }
+
+    window.__SET_TIME__ = function(t) {
+      t = clamp(t, 0, TOTAL_DURATION);
+
+      // Find active scene
+      let activeIdx = 0;
+      for (let i = 0; i < 6; i++) {
+        if (t >= SCENE_STARTS[i]) activeIdx = i;
+      }
+
+      // Scene visibility + smooth continuous camera push-in
+      for (let i = 0; i < 6; i++) {
+        const sc = document.getElementById('scene-' + i);
+        const cam = document.getElementById('cam-' + i);
+        if (i === activeIdx) {
+          sc.style.opacity = '1';
+          const localP = clamp((t - SCENE_STARTS[i]) / (SCENE_ENDS[i] - SCENE_STARTS[i]));
+          const zoom = 1.0 + 0.075 * localP;
+          const panX = Math.sin(localP * Math.PI) * (i % 2 === 0 ? -12 : 12);
+          cam.style.transform = `scale(${zoom.toFixed(4)}) translateX(${panX.toFixed(1)}px)`;
+        } else {
+          sc.style.opacity = '0';
+        }
+      }
+
+      // Fireflies in Scene 0
+      for (const f of fireflies) {
+        const x = f.bx + Math.sin(t * f.speed + f.phase) * 28;
+        const y = f.by + Math.cos(t * f.speed * 0.8 + f.phase) * 22;
+        const op = 0.25 + 0.7 * Math.abs(Math.sin(t * 2.5 + f.phase));
+        f.el.setAttribute('cx', x.toFixed(1));
+        f.el.setAttribute('cy', y.toFixed(1));
+        f.el.setAttribute('opacity', op.toFixed(2));
+      }
+
+      // Flickering Diya in Scene 5
+      const flicker = 0.92 + 0.12 * Math.sin(t * 14);
+      document.getElementById('diya-halo').setAttribute('r', (310 * flicker).toFixed(1));
+
+      // Word-by-word Tenglish caption highlighting (#F59E0B active word)
+      const words = CAPTIONS[activeIdx].split(' ');
+      const sceneDur = SCENE_ENDS[activeIdx] - SCENE_STARTS[activeIdx];
+      const progress = clamp((t - SCENE_STARTS[activeIdx]) / (sceneDur * 0.92));
+      const activeWord = Math.min(words.length - 1, Math.floor(progress * words.length));
+
+      const html = words.map((w, idx) => {
+        if (idx === activeWord) return `<span class="w-active">${w}</span>`;
+        if (idx < activeWord) return `<span class="w-done">${w}</span>`;
+        return `<span class="w-next">${w}</span>`;
+      }).join(' ');
+      document.getElementById('caption-text').innerHTML = html;
+    };
+
+    window.__SET_TIME__(0);
+  </script>
+</body>
+</html>

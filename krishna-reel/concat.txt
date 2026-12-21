@@ -1,0 +1,6 @@
+file 'k:/reels/krishna-reel/devv-vo-0.wav'
+file 'k:/reels/krishna-reel/devv-vo-1.wav'
+file 'k:/reels/krishna-reel/devv-vo-2.wav'
+file 'k:/reels/krishna-reel/devv-vo-3.wav'
+file 'k:/reels/krishna-reel/devv-vo-4.wav'
+file 'k:/reels/krishna-reel/devv-vo-5.wav'
