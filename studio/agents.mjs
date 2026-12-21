@@ -120,7 +120,7 @@ export function editCutAgent(category) {
  */
 export function soundDesignAgent(topic, category) {
   const low = (topic || '').toLowerCase();
-  const voice = 'en-IN-PrabhatNeural';
+  const voice = 'piper-venkatesh';
 
   let sound = 'tanpura';
   let sfx = 'whoosh-impact';

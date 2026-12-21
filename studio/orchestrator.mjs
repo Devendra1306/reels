@@ -89,7 +89,7 @@ export function createProductionRecord(jobId) {
     factCheck: { verifiedClaims: [], mythologyClaims: [], uncertainClaims: [], approvedClaims: [], passed: false },
     storyboard: { scenes: [] },
     visual: { lemoStyle: 'shadow-puppet', pixelfx: 'weather/fireflies', transition: 'zoom-punch', watermark: '@manacontentbro', visualBible: {} },
-    audio: { voice: 'te-IN-MohanNeural', sound: 'tanpura', sfx: 'whoosh-impact' },
+    audio: { voice: 'piper-venkatesh', sound: 'tanpura', sfx: 'whoosh-impact' },
     timeline: { totalDuration: 0, starts: [], ends: [], fps: 30, totalFrames: 0 },
     render: { htmlUrl: '', outPath: '' },
     qualityCheck: { passed: false, checks: [], failedChecks: [] },
@@ -171,7 +171,7 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
         visualBible: payload.visualBible || vStory.visualBible
       };
       prod.audio = {
-        voice: payload.voice || 'te-IN-MohanNeural',
+        voice: 'piper-venkatesh',
         sound: payload.sound || 'cat-walk',
         sfx: payload.sfx || 'whoosh-impact'
       };
@@ -225,7 +225,7 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
         visualBible: plan.visualBible
       };
       prod.audio = {
-        voice: payload.voice || plan.voice,
+        voice: 'piper-venkatesh',
         sound: payload.sound || plan.sound,
         sfx: payload.sfx || plan.sfx
       };
