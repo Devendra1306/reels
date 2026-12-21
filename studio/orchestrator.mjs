@@ -1,21 +1,22 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { chromium } from '../node_modules/playwright-core/index.mjs';
+import { STUDIO_DIR, DATA_DIR, JOBS_DIR, OUT_DIR, SHOTCRAFT_BGM_DIR, CHROME_EXECUTABLE_PATH } from './paths.mjs';
 import { researchAgent, factCheckAgent } from './research.mjs';
 import { runAgentPipeline } from './agents.mjs';
 import { pickWeightedTopic, markTopicPublished } from './topics.mjs';
 import { runQualityControl } from './qc.mjs';
+import { isFictionalMode } from './story_quality.mjs';
+import { buildTopicAwareVisualStoryboard } from './visual_director.mjs';
+import { normalizeTenglishForTTS } from './tenglish_normalizer.mjs';
+import { buildWordAlignments } from './voice_alignment.mjs';
 
 const execFileAsync = promisify(execFile);
 
-const STUDIO_DIR = path.resolve('k:/reels/studio');
-const DATA_DIR = path.join(STUDIO_DIR, 'data');
 const JOBS_DB_PATH = path.join(DATA_DIR, 'jobs_db.json');
-const JOBS_DIR = path.join(STUDIO_DIR, 'jobs');
-const OUT_DIR = path.resolve('k:/reels/out');
-const SHOTCRAFT_BGM_DIR = path.resolve('k:/reels/video-shotcraft/assets/audio/bgm');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(JOBS_DIR, { recursive: true });
@@ -144,45 +145,93 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     }
     checkCancelled();
 
-    // STAGE 2: RESEARCH & FACT VERIFICATION
-    prod.status = 'researching';
-    log(`ResearchAgent gathering verified sources for "${topicTitle}"...`);
-    prod.research = await researchAgent(topicTitle, prod.topic.globalCategory);
-    checkCancelled();
+    const contentMode = payload.contentMode || (category === 'facts' || category === 'ancient' ? 'factual_explainer' : 'whatif_comedy');
+    const fictional = isFictionalMode(contentMode);
+    const hasApprovedScenes = Array.isArray(payload.scenes) && payload.scenes.length === 6 && payload.scenes.every((s) => (s.vo || '').trim().length > 5);
 
-    prod.status = 'verifying';
-    log('FactCheckAgent verifying claims and filtering unsupported statements...');
-    prod.factCheck = factCheckAgent(prod.research);
-    log(`FactCheck passed: ${prod.factCheck.verifiedClaims.length} verified, ${prod.factCheck.mythologyClaims.length} traditional, ${prod.factCheck.uncertainClaims.length} filtered.`);
-    checkCancelled();
+    let scenes;
+    let plan = null;
 
-    // STAGE 3: STORYBOARD & VISUAL/EDIT/SOUND DIRECTION
-    prod.status = 'storyboarding';
-    const plan = await runAgentPipeline({
-      topic: topicTitle,
-      category,
-      durationTarget: Number(payload.durationTarget || 45),
-      topicBank,
-      research: prod.research,
-      factCheck: prod.factCheck
-    });
+    if (hasApprovedScenes) {
+      // PHASE 9: Approved storyboard exists — preserve user edits, skip research & script regeneration
+      scenes = payload.scenes.map((s, idx) => ({ ...s, index: idx }));
+      const vStory = buildTopicAwareVisualStoryboard({ topic: topicTitle, category, scenes });
+      const storyboardHash = crypto.createHash('sha256').update(JSON.stringify(scenes.map((s) => s.vo))).digest('hex').slice(0, 12);
+      const scenePlanHash = crypto.createHash('sha256').update(JSON.stringify(payload.visualScenes || vStory.visualScenes)).digest('hex').slice(0, 12);
+      prod.storyboard = {
+        version: payload.storyboardVersion || `v_${storyboardHash}`,
+        hashes: { narration: storyboardHash, scenePlan: scenePlanHash },
+        scenes,
+        visualScenes: Array.isArray(payload.visualScenes) && payload.visualScenes.length === 6 ? payload.visualScenes : vStory.visualScenes
+      };
+      prod.visual = {
+        lemoStyle: payload.lemoStyle || 'scifi-toon',
+        pixelfx: payload.pixelfx || 'weather/fireflies',
+        transition: payload.transition || 'whip-slide',
+        watermark: payload.watermark || '@manacontentbro',
+        visualBible: payload.visualBible || vStory.visualBible
+      };
+      prod.audio = {
+        voice: payload.voice || 'te-IN-MohanNeural',
+        sound: payload.sound || 'cat-walk',
+        sfx: payload.sfx || 'whoosh-impact'
+      };
+      log(`Preserved approved storyboard (${prod.storyboard.version}) — skipped script/research regeneration.`);
+    } else {
+      // STAGE 2: RESEARCH & FACT VERIFICATION (only for factual_explainer mode)
+      if (!fictional) {
+        prod.status = 'researching';
+        log(`ResearchAgent gathering verified sources for "${topicTitle}"...`);
+        prod.research = await researchAgent(topicTitle, prod.topic.globalCategory);
+        checkCancelled();
 
-    prod.status = 'directing';
-    const scenes = (Array.isArray(payload.scenes) && payload.scenes.length === 6) ? payload.scenes : plan.scenes;
-    prod.storyboard = { scenes, visualScenes: plan.visualScenes };
-    prod.visual = {
-      lemoStyle: payload.lemoStyle || plan.lemoStyle,
-      pixelfx: payload.pixelfx || plan.pixelfx,
-      transition: payload.transition || plan.transition,
-      watermark: payload.watermark || '@manacontentbro',
-      visualBible: plan.visualBible
-    };
-    prod.audio = {
-      voice: payload.voice || plan.voice,
-      sound: payload.sound || plan.sound,
-      sfx: payload.sfx || plan.sfx
-    };
-    log(`Directed: ${prod.visual.lemoStyle} | ${prod.visual.transition} | ${prod.visual.pixelfx} | ${prod.audio.voice}`);
+        prod.status = 'verifying';
+        log('FactCheckAgent verifying claims and filtering unsupported statements...');
+        prod.factCheck = factCheckAgent(prod.research);
+        log(`FactCheck passed: ${prod.factCheck.verifiedClaims.length} verified, ${prod.factCheck.mythologyClaims.length} traditional, ${prod.factCheck.uncertainClaims.length} filtered.`);
+        checkCancelled();
+      } else {
+        log(`Fiction mode (${contentMode}) active — skipping factual documentary research.`);
+      }
+
+      // STAGE 3: STORYBOARD & VISUAL/EDIT/SOUND DIRECTION
+      prod.status = 'storyboarding';
+      plan = await runAgentPipeline({
+        topic: topicTitle,
+        category,
+        contentMode,
+        comedyIntensity: Number(payload.comedyIntensity || 4),
+        absurdityLevel: Number(payload.absurdityLevel || 4),
+        scientificRealism: Number(payload.scientificRealism || 1),
+        durationTarget: Number(payload.durationTarget || 35),
+        topicBank,
+        research: prod.research,
+        factCheck: prod.factCheck
+      });
+
+      prod.status = 'directing';
+      scenes = plan.scenes;
+      const storyboardHash = crypto.createHash('sha256').update(JSON.stringify(scenes.map((s) => s.vo))).digest('hex').slice(0, 12);
+      prod.storyboard = {
+        version: `v_${storyboardHash}`,
+        hashes: { narration: storyboardHash },
+        scenes,
+        visualScenes: plan.visualScenes
+      };
+      prod.visual = {
+        lemoStyle: payload.lemoStyle || plan.lemoStyle,
+        pixelfx: payload.pixelfx || plan.pixelfx,
+        transition: payload.transition || plan.transition,
+        watermark: payload.watermark || '@manacontentbro',
+        visualBible: plan.visualBible
+      };
+      prod.audio = {
+        voice: payload.voice || plan.voice,
+        sound: payload.sound || plan.sound,
+        sfx: payload.sfx || plan.sfx
+      };
+      log(`Directed: ${prod.visual.lemoStyle} | ${prod.visual.transition} | ${prod.visual.pixelfx} | ${prod.audio.voice}`);
+    }
     checkCancelled();
 
     // STAGE 4: VOICEOVER GENERATION & MASTER TIMELINE
@@ -197,19 +246,23 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     for (let i = 0; i < scenes.length; i++) {
       checkCancelled();
       const voPath = path.join(jobDir, `vo-${i}.${ext}`);
-      const text = (scenes[i].vo || '').replace(/"/g, '');
+      const norm = normalizeTenglishForTTS(scenes[i].vo || '', {
+        personality: payload.voicePersonality || 'storyteller',
+        voice: prod.audio.voice
+      });
       if (isPiper) {
         await execFileAsync('python', [
           path.join(STUDIO_DIR, 'synth_piper.py'),
           '--model', piperModel,
-          '--text', text,
+          '--text', norm.ttsText,
           '--out', voPath
         ]);
       } else {
         await execFileAsync('edge-tts', [
           '--voice', prod.audio.voice,
-          '--rate=+6%',
-          '--text', text,
+          `--rate=${norm.rate}`,
+          `--pitch=${norm.pitch}`,
+          '--text', norm.ttsText,
           '--write-media', voPath
         ]);
       }
@@ -246,6 +299,8 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     log(`Master timeline locked: ${totalDuration}s (${totalFrames} frames @ 30fps).`);
     checkCancelled();
 
+    const wordAlignments = buildWordAlignments(scenes, starts, ends);
+
     // STAGE 5: COMPOSING VISUALS & FRAME RENDERING
     prod.status = 'composing_visuals';
     const htmlPath = path.join(jobDir, 'index.html');
@@ -254,11 +309,14 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
       lemoStyle: prod.visual.lemoStyle,
       transition: prod.visual.transition,
       pixelfx: prod.visual.pixelfx,
-      physicsMode: payload.physicsMode || 'auto',
+      physicsMode: payload.physicsMode || 'none',
       layoutMode: payload.layoutMode || 'stage-presenter',
       scenes,
+      scenePlans: scenes.map((s) => s.scenePlan).filter(Boolean),
       visualScenes: prod.storyboard.visualScenes || [],
       visualBible: prod.visual.visualBible || {},
+      wordAlignments,
+      ctaLine: payload.ctaLine || plan?.ctaLine || `Ilanti crazy What-If stories kosam @manacontentbro ni follow avvandi!`,
       starts,
       ends,
       totalDuration
@@ -267,17 +325,19 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
 
     prod.status = 'rendering';
     log(`Rendering ${totalFrames} frames via headless Chrome...`);
-    const browser = await chromium.launch({
-      executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    const launchOpts = {
       headless: true,
       args: ['--no-sandbox', '--disable-gpu-sandbox']
-    });
+    };
+    const resolvedChrome = CHROME_EXECUTABLE_PATH || (process.platform === 'win32' && fs.existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe') ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '');
+    if (resolvedChrome) launchOpts.executablePath = resolvedChrome;
+    const browser = await chromium.launch(launchOpts);
     try {
       const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
       await page.goto(prod.render.htmlUrl, { waitUntil: 'networkidle' });
       for (let i = 0; i < totalFrames; i++) {
         checkCancelled();
-        await page.evaluate((sec) => window.__SET_TIME__(sec), i / FPS);
+        await page.evaluate((sec) => (window.renderAtTime || window.__SET_TIME__)(sec), i / FPS);
         await page.screenshot({ path: path.join(framesDir, `frame-${String(i).padStart(5, '0')}.png`), type: 'png' });
         prod.frame = i + 1;
         if (i % 30 === 0) persistJob(prod);

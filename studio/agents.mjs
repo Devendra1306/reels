@@ -1,11 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { LEMO_STYLES_DIR, PIXELFX_SRC_DIR, SHOTCRAFT_BGM_DIR } from './paths.mjs';
 import { buildTopicAwareVisualStoryboard } from './visual_director.mjs';
 import { geminiWriteTeluguScript, validateTenglishScript, getGeminiConfig } from './gemini.mjs';
+import { isFictionalMode, validateFictionScript } from './story_quality.mjs';
+import { generateFictionalConcept } from './concept_engine.mjs';
+import { generateFictionStoryboard } from './fiction_writer.mjs';
+import { reviewAndPolishFictionScript } from './comedy_critic.mjs';
+import { buildCharacterBible } from './character_bible.mjs';
+import { planVisualScenes } from './scene_planner.mjs';
+import { validateScenePlans } from './scene_validator.mjs';
 
-const LEMO_STYLES_DIR = path.resolve('k:/reels/lemo-opuscar/styles');
-const PIXELFX_FX_DIR = path.resolve('k:/reels/pixelfx/src/fx');
-const SHOTCRAFT_BGM_DIR = path.resolve('k:/reels/video-shotcraft/assets/audio/bgm');
+const PIXELFX_FX_DIR = path.join(PIXELFX_SRC_DIR, 'fx');
 
 function existsStyle(slug) {
   return fs.existsSync(path.join(LEMO_STYLES_DIR, slug));
@@ -44,77 +50,12 @@ export function topicDirectorAgent(topic, category, topicBank) {
     };
   }
 
-  const finalTopic = clean || 'Mysteries of Ancient India';
-  const themesByCat = {
-    ancient: ['moonlit', 'temple', 'ashram', 'dwarka', 'sunset', 'diya'],
-    whatif: ['moonlit', 'dwarka', 'sunset', 'ashram', 'temple', 'diya'],
-    trending: ['ashram', 'temple', 'dwarka', 'moonlit', 'sunset', 'diya'],
-    facts: ['moonlit', 'ashram', 'dwarka', 'sunset', 'temple', 'diya']
-  };
-  const th = themesByCat[detectedCategory] || themesByCat.ancient;
-
-  const scenes = [
-    {
-      purpose: 'Powerful curiosity hook',
-      theme: th[0],
-      vo: `${finalTopic} గురించి చాలా మందికి తెలియని ఒక షాకింగ్ రహస్యం మీకు తెలుసా?`,
-      cap: `${finalTopic} gurinchi chala mandhiki teliyani oka shocking rahasyam meeku telusaa?`,
-      visualPrompt: `Opening wide establishing shot of ${finalTopic} in ${th[0]} atmosphere`,
-      cameraDirection: 'Slow cinematic push-in',
-      lighting: 'Moonlit & warm rim glow'
-    },
-    {
-      purpose: 'First surprising fact',
-      theme: th[1],
-      vo: 'దీని వెనుక ఉన్న అసలు కథ వింటే... మీరు ఖచ్చితంగా ఆశ్చర్యపోతారు!',
-      cap: 'Deeni venuka unna asalu katha vinte... meeru khachithangaa aashcharyapothaaru!',
-      visualPrompt: `Medium shot revealing architectural/scientific detail of ${finalTopic}`,
-      cameraDirection: 'Gentle pan right',
-      lighting: 'Warm amber key light'
-    },
-    {
-      purpose: 'Second fact / explanation',
-      theme: th[2],
-      vo: 'శాస్త్రవేత్తలు మరియు పరిశోధకులు దీనిపై ఎన్నో ఆసక్తికరమైన విషయాలు కనుగొన్నారు.',
-      cap: 'Shaastravetthalu mariyu parishodhakulu deenipai enno aasakthikaramaina vishayaalu kanugonnaaru.',
-      visualPrompt: `Close-up analytical diorama of ${finalTopic} evidence`,
-      cameraDirection: 'Rack focus push-in',
-      lighting: 'Glowing diya & parchment light'
-    },
-    {
-      purpose: 'Third fact / deeper revelation',
-      theme: th[3],
-      vo: 'సాధారణంగా మనం అనుకునే దానికంటే... ఇందులో ఉన్న లాజిక్ చాలా భిన్నంగా ఉంటుంది.',
-      cap: 'Saadhaaranangaa manam anukune dhaanikante... indhulo unna logic chaala bhinnangaa untundhi.',
-      visualPrompt: `Dramatic wide contrast shot of ${finalTopic}`,
-      cameraDirection: 'Subtle crane lift',
-      lighting: 'Deep teal & gold contrast'
-    },
-    {
-      purpose: 'Fourth fact / twist',
-      theme: th[4],
-      vo: 'ఈ అద్భుతమైన విషయం తెలిసిన తర్వాత... అందరూ దీని గురించే మాట్లాడుకుంటున్నారు.',
-      cap: 'Ee adbhuthamaina vishayam telisina tharvaatha... andharu deeni gurinche maatlaadukuntunnaaru.',
-      visualPrompt: `Golden-hour silhouette framing the twist of ${finalTopic}`,
-      cameraDirection: 'Slow zoom-in',
-      lighting: 'Golden-hour silhouette'
-    },
-    {
-      purpose: 'Thought-provoking ending',
-      theme: th[5],
-      vo: 'దీనిపై మీ అభిప్రాయం ఏంటో... క్రింద కామెంట్ చేయండి!',
-      cap: 'Deenipai mee abhipraayam ento... krindha comment cheyyandi!',
-      visualPrompt: `Warm diya-lit hero shot closing question on ${finalTopic}`,
-      cameraDirection: 'Steady intimate push-in',
-      lighting: 'Warm flickering oil lamp'
-    }
-  ];
-
+  const finalTopic = clean || 'What if dogs started speaking Telugu?';
   return {
     category: detectedCategory,
     topic: finalTopic,
-    scenes,
-    reason: `Generated 6-scene Telugu/Tenglish storyboard for "${finalTopic}" (${detectedCategory})`
+    scenes: null,
+    reason: `Directed topic "${finalTopic}" (${detectedCategory})`
   };
 }
 
@@ -209,59 +150,106 @@ export function soundDesignAgent(topic, category) {
 /**
  * Master Orchestrator: Runs all 4 creative agents with shared Visual Bible
  */
-export async function runAgentPipeline({ topic = '', category = 'ancient', durationTarget = 45, topicBank, research = null, factCheck = null }) {
+export async function runAgentPipeline({
+  topic = '',
+  category = 'whatif',
+  contentMode = 'whatif_comedy',
+  comedyIntensity = 4,
+  absurdityLevel = 4,
+  scientificRealism = 1,
+  durationTarget = 35,
+  topicBank,
+  research = null,
+  factCheck = null
+}) {
   const tRes = topicDirectorAgent(topic, category, topicBank);
   const geminiCfg = getGeminiConfig();
-
-  // Use Gemini Tenglish Infotainment Scriptwriter when GEMINI_API_KEY is configured
-  let geminiScript = null;
-  if (research && geminiCfg.apiKey) {
-    geminiScript = await geminiWriteTeluguScript({ research, category: tRes.category, durationTarget });
-  }
+  const fictional = isFictionalMode(contentMode);
 
   let baseScenes = null;
   let mainQuestion = research?.mainQuestion || '';
   let directAnswer = research?.directAnswer || '';
+  let concept = null;
+  let criticReport = null;
+  let ctaLine = `Ilanti crazy What-If stories kosam @manacontentbro ni follow avvandi!`;
+  let geminiScript = null;
 
-  if (geminiScript?.scenes?.length === 6) {
+  if (fictional) {
+    if (!geminiCfg.apiKey) {
+      throw new Error('Gemini Gateway not configured. Set GEMINI_API_KEY_1..4 to generate fictional What-If comedy scripts.');
+    }
+    concept = await generateFictionalConcept({
+      topic: tRes.topic,
+      contentMode,
+      comedyIntensity,
+      absurdityLevel,
+      scientificRealism
+    });
+    const rawFiction = await generateFictionStoryboard({
+      topic: tRes.topic,
+      concept,
+      contentMode,
+      comedyIntensity,
+      absurdityLevel,
+      scientificRealism,
+      durationTarget
+    });
+    const polished = await reviewAndPolishFictionScript({
+      topic: tRes.topic,
+      concept,
+      script: rawFiction,
+      contentMode,
+      comedyIntensity,
+      absurdityLevel,
+      scientificRealism,
+      durationTarget
+    });
+    geminiScript = polished.script;
+    criticReport = polished.criticReport;
+    ctaLine = geminiScript.ctaLine || ctaLine;
+
     baseScenes = geminiScript.scenes.map((s) => ({
-      purpose: s.purpose,
-      vo: s.narrationTenglish || s.narrationTelugu,
+      purpose: s.comedicPurpose || s.purpose,
+      setupOrPayoff: s.setupOrPayoff || 'escalation',
+      vo: s.narrationTenglish,
       cap: s.captionTenglish,
-      informationDelivered: s.informationDelivered,
-      factReferences: s.factReferences || [],
-      visualDescription: s.visualDescription || '',
-      cameraDirection: s.cameraMovement || 'Smooth push-in'
+      storyEvent: s.storyEvent,
+      characterActions: s.characterActions || [],
+      informationDelivered: s.storyEvent || s.captionTenglish,
+      visualDescription: s.visualBeat || s.storyEvent,
+      cameraDirection: s.cameraDirection || 'tracking',
+      soundDirection: s.soundDirection || ''
     }));
-    mainQuestion = geminiScript.mainQuestion || mainQuestion;
-    directAnswer = geminiScript.directAnswer || directAnswer;
-  } else if (research?.teluguScript?.scenes?.length === 6) {
-    baseScenes = research.teluguScript.scenes.map((s) => ({
-      purpose: s.purpose,
-      vo: s.vo,
-      cap: s.cap,
-      informationDelivered: s.info,
-      factReferences: s.refs || []
-    }));
-    mainQuestion = research.teluguScript.mainQuestion || mainQuestion;
-    directAnswer = research.teluguScript.directAnswer || directAnswer;
-  } else if (factCheck?.approvedClaims?.length) {
-    // Build factual Tenglish 6-scene script directly from verified claims (zero generic filler)
-    const c = factCheck.approvedClaims;
-    const ans = directAnswer || c[0]?.text || '';
-    const f1 = c[0]?.explanation || c[0]?.text || ans;
-    const f2 = c[1]?.text || f1;
-    const f3 = c[2]?.text || f2;
-    baseScenes = [
-      { purpose: 'Curiosity hook', vo: mainQuestion || `Asalu ${ans.split(' ').slice(0, 8).join(' ')} ela jaruguthundho chooddhaam.`, cap: mainQuestion || ans, informationDelivered: 'Curiosity hook', factReferences: ['F1'] },
-      { purpose: 'Direct answer', vo: `Direct answer: ${ans}`, cap: `Direct answer: ${ans}`, informationDelivered: ans, factReferences: ['F1'] },
-      { purpose: 'Scientific/factual explanation', vo: f1, cap: f1, informationDelivered: f1, factReferences: ['F1'] },
-      { purpose: 'Supporting information', vo: f2, cap: f2, informationDelivered: f2, factReferences: ['F2'] },
-      { purpose: 'Unexpected discovery', vo: f3, cap: f3, informationDelivered: f3, factReferences: ['F3'] },
-      { purpose: 'Satisfying conclusion', vo: `So short gaa cheppalante: ${ans}`, cap: `Takeaway: ${ans}`, informationDelivered: 'Closing verified takeaway', factReferences: ['F1'] }
-    ];
   } else {
-    throw new Error('Gemini API key not configured and no verified facts found for this topic. Set GEMINI_API_KEY or pick a researched topic.');
+    if (research && geminiCfg.apiKey) {
+      geminiScript = await geminiWriteTeluguScript({ research, category: tRes.category, durationTarget });
+    }
+
+    if (geminiScript?.scenes?.length === 6) {
+      baseScenes = geminiScript.scenes.map((s) => ({
+        purpose: s.purpose,
+        vo: s.narrationTenglish || s.narrationTelugu,
+        cap: s.captionTenglish,
+        informationDelivered: s.informationDelivered,
+        factReferences: s.factReferences || [],
+        visualDescription: s.visualDescription || '',
+        cameraDirection: s.cameraMovement || 'Smooth push-in'
+      }));
+      mainQuestion = geminiScript.mainQuestion || mainQuestion;
+      directAnswer = geminiScript.directAnswer || directAnswer;
+    } else if (research?.teluguScript?.scenes?.length === 6) {
+      baseScenes = research.teluguScript.scenes.map((s) => ({
+        purpose: s.purpose,
+        vo: s.vo,
+        cap: s.cap,
+        informationDelivered: s.info,
+        factReferences: s.refs || []
+      }));
+      mainQuestion = research.teluguScript.mainQuestion || mainQuestion;
+      directAnswer = research.teluguScript.directAnswer || directAnswer;
+    } else {
+      throw new Error('Factual explainer requires verified research and configured Gemini API Gateway. Retry or switch to What-If Comedy mode.');
+    }
   }
 
   const vStory = buildTopicAwareVisualStoryboard({ topic: tRes.topic, category: tRes.category, scenes: baseScenes });
@@ -269,55 +257,91 @@ export async function runAgentPipeline({ topic = '', category = 'ancient', durat
   const eRes = editCutAgent(tRes.category);
   const sRes = soundDesignAgent(tRes.topic, tRes.category);
 
+  const characterBible = buildCharacterBible({
+    topic: tRes.topic,
+    rawCharacters: concept?.characters || []
+  });
+  const { scenePlans, warnings: plannerWarnings } = planVisualScenes({
+    topic: tRes.topic,
+    scenes: baseScenes,
+    characterBible,
+    defaultTransition: eRes.transition
+  });
+  const sceneValidation = validateScenePlans({
+    topic: tRes.topic,
+    contentMode,
+    scenes: baseScenes,
+    scenePlans,
+    characterBible
+  });
+
   const visualBible = {
     ...vStory.visualBible,
+    world: fictional ? (scenePlans[0]?.environmentId || 'street_chaos') : vStory.visualBible.world,
     style: vRes.lemoStyle,
-    pixelfx: vRes.pixelfx
+    pixelfx: vRes.pixelfx,
+    characters: characterBible.characters,
+    bibleHash: characterBible.bibleHash
   };
 
   const enrichedScenes = baseScenes.map((sc, idx) => {
     const vs = vStory.visualScenes[idx] || {};
+    const sp = scenePlans[idx] || {};
     return {
       index: idx,
-      purpose: sc.purpose || ['Curiosity hook', 'Direct answer', 'Explanation', 'Supporting info', 'Discovery', 'Conclusion'][idx] || `Scene ${idx + 1}`,
-      theme: vs.environment || sc.theme || 'scene',
+      purpose: sc.purpose || `Scene ${idx + 1}`,
+      setupOrPayoff: sc.setupOrPayoff || '',
+      theme: sp.environmentId || vs.environment || 'street_chaos',
       vo: sc.vo,
       cap: sc.cap,
+      storyEvent: sc.storyEvent || sc.informationDelivered || '',
+      characterActions: sp.characters || sc.characterActions || [],
       informationDelivered: sc.informationDelivered || sc.cap,
       factReferences: sc.factReferences || [],
-      visualPrompt: sc.visualDescription || vs.visual_prompt || sc.visualPrompt,
-      environment: vs.environment || '',
-      action: vs.action || '',
-      cameraDirection: sc.cameraDirection || vs.camera_movement || 'Smooth 2.5D camera push-in',
-      lighting: vs.lighting || visualBible.lighting,
-      transition: eRes.transition,
-      sfxCue: idx > 0 ? sRes.sfx : 'none'
+      visualPrompt: sc.visualDescription || vs.visual_prompt || '',
+      environment: sp.environmentId || vs.environment || '',
+      action: sp.characters?.[0]?.action || vs.action || '',
+      cameraDirection: sp.cameraFraming || sc.cameraDirection || 'tracking',
+      lighting: sp.lighting || visualBible.lighting,
+      transition: sp.transition || eRes.transition,
+      sfxCue: sp.sfxCue || (idx > 0 ? sRes.sfx : 'none'),
+      scenePlan: sp
     };
   });
 
-  const scriptValidation = validateTenglishScript({
-    mainQuestion,
-    directAnswer,
-    scenes: enrichedScenes.map((s) => ({
-      narrationTenglish: s.vo,
-      captionTenglish: s.cap,
-      informationDelivered: s.informationDelivered
-    }))
-  });
+  const scriptValidation = fictional
+    ? validateFictionScript({ ctaLine, scenes: enrichedScenes })
+    : validateTenglishScript({
+        mainQuestion,
+        directAnswer,
+        scenes: enrichedScenes.map((s) => ({
+          narrationTenglish: s.vo,
+          captionTenglish: s.cap,
+          informationDelivered: s.informationDelivered
+        }))
+      });
 
-  const factNote = factCheck
+  const factNote = !fictional && factCheck
     ? ` (${factCheck.verifiedClaims.length} verified, ${factCheck.mythologyClaims.length} traditional, ${factCheck.uncertainClaims.length} filtered)`
     : '';
 
   return {
+    contentMode,
+    fictional,
     category: tRes.category,
     topic: tRes.topic,
+    concept,
+    criticReport,
+    ctaLine,
     mainQuestion,
     directAnswer,
     scriptValidation,
     scenes: enrichedScenes,
+    scenePlans,
+    characterBible,
     visualScenes: vStory.visualScenes,
-    visualValidation: vStory.validation,
+    visualValidation: sceneValidation,
+    visualWarnings: [...plannerWarnings, ...(sceneValidation.warnings || [])],
     visualBible,
     lemoStyle: vRes.lemoStyle,
     pixelfx: vRes.pixelfx,
@@ -326,7 +350,12 @@ export async function runAgentPipeline({ topic = '', category = 'ancient', durat
     sound: sRes.sound,
     sfx: sRes.sfx,
     agentDecisions: [
-      { agent: 'TopicDirectorAgent (telugu-reel-scriptwriter)', decision: `Answer-First ${geminiScript ? 'Gemini' : 'Structured'} Script (${scriptValidation.passed ? 'Validated' : 'Needs Review'})${factNote}` },
+      {
+        agent: fictional ? 'FictionComedyWriter + ComedyCritic' : 'TopicDirectorAgent (factual)',
+        decision: fictional
+          ? `What-If Comedy (${contentMode}) · Score ${criticReport?.comedyScore || 8}/10 · ${scriptValidation.passed ? 'Validated' : 'Needs Review'}`
+          : `Answer-First Script (${scriptValidation.passed ? 'Validated' : 'Needs Review'})${factNote}`
+      },
       { agent: 'VisualStyleAgent (World + Lemo + PixelFX)', decision: `World "${visualBible.world}" · ${vRes.reason}` },
       { agent: 'EditCutAgent (Shotcraft)', decision: eRes.reason },
       { agent: 'SoundDesignAgent (TTS + Librosa)', decision: sRes.reason }

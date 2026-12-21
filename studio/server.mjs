@@ -18,6 +18,7 @@ import { chromium } from '../node_modules/playwright-core/index.mjs';
 import { runAgentPipeline } from './agents.mjs';
 import { getTrendingTopics, refreshTopics, pickWeightedTopic, getTopicHistory } from './topics.mjs';
 import { researchAgent, factCheckAgent } from './research.mjs';
+import { isFictionalMode } from './story_quality.mjs';
 import { runProductionPipeline, getJob, cancelJob, createProductionRecord } from './orchestrator.mjs';
 import { buildTopicAwareHtml } from './scene_renderer.mjs';
 import { getGeminiGateway } from './gemini_gateway.mjs';
@@ -648,10 +649,30 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && url.pathname === '/api/auto-direct') {
     try {
-      const { topic = '', category = 'ancient', durationTarget = 45 } = await readJson(req);
-      const research = await researchAgent(topic, category);
-      const factCheck = factCheckAgent(research);
-      const plan = await runAgentPipeline({ topic, category, durationTarget: Number(durationTarget), topicBank: TOPIC_BANK, research, factCheck });
+      const {
+        topic = '',
+        category = 'whatif',
+        contentMode = 'whatif_comedy',
+        comedyIntensity = 4,
+        absurdityLevel = 4,
+        scientificRealism = 1,
+        durationTarget = 35
+      } = await readJson(req);
+      const fictional = isFictionalMode(contentMode);
+      const research = fictional ? null : await researchAgent(topic, category);
+      const factCheck = research ? factCheckAgent(research) : null;
+      const plan = await runAgentPipeline({
+        topic,
+        category,
+        contentMode,
+        comedyIntensity: Number(comedyIntensity),
+        absurdityLevel: Number(absurdityLevel),
+        scientificRealism: Number(scientificRealism),
+        durationTarget: Number(durationTarget),
+        topicBank: TOPIC_BANK,
+        research,
+        factCheck
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ ...plan, research, factCheck }));
     } catch (e) {
@@ -662,12 +683,24 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && url.pathname === '/api/suggest-topic') {
     try {
-      const { category = 'ancient' } = await readJson(req);
-      const list = TOPIC_BANK[category] || TOPIC_BANK.ancient;
+      const { category = 'whatif', contentMode = 'whatif_comedy', comedyIntensity = 4, absurdityLevel = 4, scientificRealism = 1, durationTarget = 35 } = await readJson(req);
+      const list = TOPIC_BANK[category] || TOPIC_BANK.whatif || TOPIC_BANK.ancient;
       const pick = list[Math.floor(Math.random() * list.length)];
-      const research = await researchAgent(pick.topic, category);
-      const factCheck = factCheckAgent(research);
-      const plan = await runAgentPipeline({ topic: pick.topic, category, topicBank: TOPIC_BANK, research, factCheck });
+      const fictional = isFictionalMode(contentMode);
+      const research = fictional ? null : await researchAgent(pick.topic, category);
+      const factCheck = research ? factCheckAgent(research) : null;
+      const plan = await runAgentPipeline({
+        topic: pick.topic,
+        category,
+        contentMode,
+        comedyIntensity: Number(comedyIntensity),
+        absurdityLevel: Number(absurdityLevel),
+        scientificRealism: Number(scientificRealism),
+        durationTarget: Number(durationTarget),
+        topicBank: TOPIC_BANK,
+        research,
+        factCheck
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ ...plan, research, factCheck }));
     } catch (e) {
@@ -678,10 +711,22 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && url.pathname === '/api/generate-script') {
     try {
-      const { topic = '', category = 'ancient' } = await readJson(req);
-      const research = await researchAgent(topic, category);
-      const factCheck = factCheckAgent(research);
-      const plan = await runAgentPipeline({ topic, category, topicBank: TOPIC_BANK, research, factCheck });
+      const { topic = '', category = 'whatif', contentMode = 'whatif_comedy', comedyIntensity = 4, absurdityLevel = 4, scientificRealism = 1, durationTarget = 35 } = await readJson(req);
+      const fictional = isFictionalMode(contentMode);
+      const research = fictional ? null : await researchAgent(topic, category);
+      const factCheck = research ? factCheckAgent(research) : null;
+      const plan = await runAgentPipeline({
+        topic,
+        category,
+        contentMode,
+        comedyIntensity: Number(comedyIntensity),
+        absurdityLevel: Number(absurdityLevel),
+        scientificRealism: Number(scientificRealism),
+        durationTarget: Number(durationTarget),
+        topicBank: TOPIC_BANK,
+        research,
+        factCheck
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ ...plan, research, factCheck }));
     } catch (e) {
@@ -715,12 +760,23 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify(job));
   }
 
+  const isAdminAuthorized = () => {
+    const token = (process.env.ADMIN_API_TOKEN || '').trim();
+    const host = req.socket?.remoteAddress || '';
+    const isLocal = host === '127.0.0.1' || host === '::1' || host === '::ffff:127.0.0.1';
+    if (!token && isLocal) return true;
+    if (token && req.headers['x-admin-token'] === token) return true;
+    return isLocal && !token;
+  };
+
   if (req.method === 'GET' && url.pathname === '/api/gateway/status') {
+    if (!isAdminAuthorized()) { res.writeHead(403); return res.end(JSON.stringify({ error: 'Admin access restricted' })); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(getGeminiGateway().getStatus()));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/gateway/stream') {
+    if (!isAdminAuthorized()) { res.writeHead(403); return res.end(JSON.stringify({ error: 'Admin access restricted' })); }
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',

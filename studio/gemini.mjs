@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DATA_DIR } from './paths.mjs';
 import { getGeminiGateway } from './gemini_gateway.mjs';
 
-const CACHE_DIR = path.resolve('k:/reels/studio/data');
-const CACHE_PATH = path.join(CACHE_DIR, 'research_cache.json');
-fs.mkdirSync(CACHE_DIR, { recursive: true });
+const CACHE_PATH = path.join(DATA_DIR, 'research_cache.json');
+fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const PROHIBITED_FILLER_PATTERNS = [
   /ee vishayam gurinchi meeku telusaa/i,

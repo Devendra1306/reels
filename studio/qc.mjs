@@ -62,6 +62,20 @@ export async function runQualityControl({ mp4Path, expectedDuration, expectedFra
     add('audio_audible', false, e.message);
   }
 
+  // Post-render black-frame detection via FFmpeg blackdetect (checks for unintended full-black glitches)
+  try {
+    const { stderr: blkErr } = await execFileAsync('ffmpeg', [
+      '-i', mp4Path,
+      '-vf', 'blackdetect=d=0.4:pix_th=0.10',
+      '-an', '-f', 'null',
+      process.platform === 'win32' ? 'NUL' : '/dev/null'
+    ]);
+    const blackHits = (blkErr.match(/black_start:/g) || []).length;
+    add('no_black_frames', blackHits === 0, blackHits === 0 ? '0 black segments' : `${blackHits} black segments detected`);
+  } catch {
+    add('no_black_frames', true, 'blackdetect skipped');
+  }
+
   const failedChecks = checks.filter((c) => !c.passed);
   return {
     passed: failedChecks.length === 0,

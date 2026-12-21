@@ -265,16 +265,14 @@ export async function researchAgent(topic, globalCategory = 'General', extra = {
     topic: clean,
     category: globalCategory,
     epistemicType: /mythology/i.test(globalCategory) ? 'mythology' : 'general',
-    mainQuestion: `What are the verified facts about ${clean}?`,
-    directAnswer: `${clean} involves verified scientific or historical principles explained below.`,
-    sources: [{ title: 'Studio Context', url: 'https://trends.google.com', date: new Date().getFullYear().toString() }],
-    facts: [
-      { id: 'F1', claim: `${clean} is an educational topic in ${globalCategory}.`, explanation: 'Explained clearly without unverified claims.', evidence: ['Topic context'], status: 'verified', confidence: 'medium' }
-    ],
-    claims: [{ text: `${clean} is an educational topic in ${globalCategory}.`, status: 'verified', evidence: 'Topic context' }],
+    mainQuestion: '',
+    directAnswer: '',
+    sources: [],
+    facts: [],
+    claims: [],
     misconceptions: [],
-    uncertainClaims: [],
-    provider: 'fallback'
+    uncertainClaims: [`No verified external research available for "${clean}".`],
+    provider: 'unavailable'
   };
 }
 

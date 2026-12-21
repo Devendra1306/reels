@@ -320,11 +320,37 @@
         <div>
           <span class="field-label">Discovery Mode &amp; Category</span>
           <div class="cats">
-            <button class="cat-btn active" data-cat="global">🌍 Global Trending Topics</button>
+            <button class="cat-btn active" data-cat="whatif">😂 What-If Comedy</button>
+            <button class="cat-btn" data-cat="global">🌍 Global Trending</button>
             <button class="cat-btn" data-cat="ancient">🏛️ Ancient Facts</button>
-            <button class="cat-btn" data-cat="whatif">🌌 What-If Hypotheses</button>
-            <button class="cat-btn" data-cat="trending">🤖 Trending AI &amp; Tech</button>
-            <button class="cat-btn" data-cat="facts">⚡ Mind-Blowing Facts</button>
+            <button class="cat-btn" data-cat="trending">🤖 Trending Tech</button>
+            <button class="cat-btn" data-cat="facts">⚡ Science Facts</button>
+          </div>
+        </div>
+
+        <div class="settings-grid" style="grid-template-columns:1.6fr 1fr 1fr 1fr;">
+          <div>
+            <span class="field-label">Content Mode</span>
+            <select id="contentMode">
+              <option value="whatif_comedy" selected>What-If Comedy (Default)</option>
+              <option value="absurd_indian_comedy">Absurd Indian Comedy</option>
+              <option value="whatif_science">What-If Science</option>
+              <option value="scifi_comedy">Sci-Fi Comedy</option>
+              <option value="fantasy_comedy">Fantasy Comedy</option>
+              <option value="factual_explainer">Factual Explainer (Grounded)</option>
+            </select>
+          </div>
+          <div>
+            <span class="field-label">Comedy (1-5)</span>
+            <input id="comedyIntensity" type="number" min="1" max="5" value="4" />
+          </div>
+          <div>
+            <span class="field-label">Absurdity (1-5)</span>
+            <input id="absurdityLevel" type="number" min="1" max="5" value="4" />
+          </div>
+          <div>
+            <span class="field-label">Realism (1-5)</span>
+            <input id="scientificRealism" type="number" min="1" max="5" value="1" />
           </div>
         </div>
 
@@ -351,19 +377,30 @@
           <button class="btn btn-secondary" id="btn-script" style="flex:1;">🤖 Auto-Direct</button>
         </div>
 
+        <div id="concept-box" class="info-card research" style="display:none;"></div>
         <div id="research-box" class="info-card research" style="display:none;"></div>
         <div id="agent-box" class="info-card agents">
-          🤖 Agents ready: Research · FactCheck · TopicDirector · VisualStyle · EditCut · SoundDesign
+          🤖 Agents ready: ConceptEngine · FictionWriter · ComedyCritic · ScenePlanner · CharacterBible · SoundDesign
         </div>
       </div>
 
       <!-- TAB 2: 6-SCENE STORYBOARD -->
       <div id="tab-storyboard" class="tab-pane">
         <div class="row" style="justify-content:space-between;">
-          <span class="field-label" style="margin:0;">Answer-First Telugu Narration &amp; Tenglish Captions</span>
-          <span class="pill">telugu-reel-scriptwriter</span>
+          <span class="field-label" style="margin:0;">6-Scene Tenglish Storyboard &amp; Character Bible</span>
+          <div class="row" id="quality-pills" style="gap:6px;">
+            <span id="q-script" class="pill">Script: -</span>
+            <span id="q-visual" class="pill">Visuals: -</span>
+            <span class="pill">@manacontentbro</span>
+          </div>
         </div>
-        <div id="scenes-list" style="display:flex; flex-direction:column; gap:10px; max-height:460px; overflow-y:auto;"></div>
+        <div id="char-bible-box" style="font-size:11px; color:var(--muted); background:rgba(255,255,255,0.03); padding:8px 10px; border-radius:8px; display:none;"></div>
+        <div id="visual-warnings" style="font-size:11px; color:#F59E0B; background:rgba(245,158,11,0.08); padding:8px 10px; border-radius:8px; display:none;"></div>
+        <div id="scenes-list" style="display:flex; flex-direction:column; gap:10px; max-height:390px; overflow-y:auto;"></div>
+        <div>
+          <span class="field-label">Final Follow CTA (@manacontentbro Tenglish)</span>
+          <input id="ctaLine" value="Ilanti crazy What-If stories kosam @manacontentbro ni follow avvandi!" />
+        </div>
       </div>
 
       <!-- TAB 3: STYLE, FX & AUDIO -->
@@ -399,11 +436,20 @@
           <div>
             <span class="field-label">Rapier 3D Physics Motion</span>
             <select id="physicsMode">
+              <option value="none" selected>Clean Character Comedy (No Particle Overlay)</option>
               <option value="auto">Auto-Matched to Topic (Rapier 3D)</option>
               <option value="gravity-orbit">Gravity Orbit (Rapier 3D)</option>
               <option value="buoyancy-float">Buoyancy Float (Rapier 3D)</option>
               <option value="collision-burst">Collision Bounce (Rapier 3D)</option>
-              <option value="none">No Physics Overlay</option>
+            </select>
+          </div>
+          <div>
+            <span class="field-label">Voice Personality (Tenglish)</span>
+            <select id="voicePersonality">
+              <option value="storyteller" selected>Storyteller (Natural)</option>
+              <option value="excited">Excited / High Energy</option>
+              <option value="sarcastic">Sarcastic / Deadpan</option>
+              <option value="surprised">Surprised Reaction</option>
             </select>
           </div>
           <div>
@@ -485,8 +531,10 @@
   </div>
 
   <script>
-    let currentCat = 'global';
+    let currentCat = 'whatif';
     let scenes = [];
+    let currentVisualBible = {};
+    let currentScenePlans = [];
     let suitedMap = {};
 
     // Tab switching
@@ -531,6 +579,33 @@
       };
     });
 
+    async function regenerateSingleScene(idx) {
+      const s = scenes[idx];
+      if (!s) return;
+      const btn = document.getElementById(`regen-${idx}`);
+      if (btn) { btn.disabled = true; btn.textContent = '...'; }
+      try {
+        const res = await fetch('/api/scene/regenerate', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            topic: document.getElementById('topic').value,
+            sceneNumber: idx + 1,
+            currentScene: s,
+            instruction: 'Keep natural conversational Tenglish, sharper comedic timing.'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.scene) throw new Error(data.error || 'Scene regen failed');
+        scenes[idx].vo = data.scene.narrationTenglish || data.scene.vo || scenes[idx].vo;
+        scenes[idx].cap = data.scene.captionTenglish || data.scene.cap || scenes[idx].cap;
+        renderScenes();
+      } catch (e) {
+        alert('Regenerate failed: ' + e.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '↻ Regen'; }
+      }
+    }
+
     function renderScenes() {
       const box = document.getElementById('scenes-list');
       box.innerHTML = scenes.map((s, i) => `
@@ -538,12 +613,11 @@
           <div class="scene-meta">
             <div class="scene-num">SCENE ${i + 1}</div>
             <div style="font-size:10px; color:var(--muted); font-weight:700;">${s.purpose || ''}</div>
-            <select onchange="scenes[${i}].theme=this.value">
-              ${['moonlit','temple','ashram','dwarka','sunset','diya'].map(t => `<option value="${t}" ${s.theme===t?'selected':''}>${t}</option>`).join('')}
-            </select>
+            <div style="font-size:10px; color:var(--info);">${s.environment || s.theme || ''}</div>
+            <button id="regen-${i}" class="btn-ghost" style="padding:3px 6px; font-size:10px; margin-top:4px;" onclick="regenerateSingleScene(${i})">↻ Regen</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:6px;">
-            <textarea oninput="scenes[${i}].vo=this.value" placeholder="Telugu Voiceover">${s.vo}</textarea>
+            <textarea oninput="scenes[${i}].vo=this.value" placeholder="Tenglish Voiceover">${s.vo}</textarea>
             <input value="${(s.cap || '').replace(/"/g, '&quot;')}" oninput="scenes[${i}].cap=this.value" placeholder="Tenglish Lower-Third Caption" />
           </div>
         </div>
@@ -592,13 +666,43 @@
         document.getElementById('agent-box').innerHTML = data.agentDecisions
           .map(d => `<b>[${d.agent}]</b> ${d.decision}`).join('<br/>');
       }
-      if (data.factCheck) {
-        const rb = document.getElementById('research-box');
+      const rb = document.getElementById('research-box');
+      const cb = document.getElementById('concept-box');
+      if (data.fictional && data.concept) {
+        rb.style.display = 'none';
+        cb.style.display = 'block';
+        cb.innerHTML = `<b>World Rules (${data.contentMode}):</b> ${(data.concept.worldRuleSet || []).join(' · ')}<br/><b>Comedy Critic:</b> ${data.criticReport?.comedyScore || 8}/10`;
+      } else if (data.factCheck) {
+        cb.style.display = 'none';
         rb.style.display = 'block';
         const srcLinks = (data.factCheck.sources || []).map(s => `<a href="${s.url}" target="_blank" style="color:var(--info);">${s.title}</a>`).join(' · ');
         const qLine = data.mainQuestion ? `<b>Q:</b> ${data.mainQuestion}<br/>` : '';
         const aLine = data.directAnswer ? `<b style="color:var(--good);">Direct Answer:</b> ${data.directAnswer}<br/>` : '';
         rb.innerHTML = `${qLine}${aLine}<b>FactCheck (${data.factCheck.provider || data.factCheck.epistemicType}):</b> ${data.factCheck.verifiedClaims.length} verified · ${data.factCheck.mythologyClaims.length} traditional · ${data.factCheck.uncertainClaims.length} filtered<br/>Sources: ${srcLinks || 'Curated context'}`;
+      }
+      if (data.ctaLine) document.getElementById('ctaLine').value = data.ctaLine;
+      if (data.visualBible) {
+        currentVisualBible = data.visualBible;
+        const cbb = document.getElementById('char-bible-box');
+        if (data.visualBible.characters?.length) {
+          cbb.style.display = 'block';
+          cbb.innerHTML = `<b>Character Bible (${data.visualBible.bibleHash || 'cached'}):</b> ` +
+            data.visualBible.characters.map(c => `<span class="pill" style="margin-right:4px;">${c.id}: ${c.name} (${c.species})</span>`).join('');
+        }
+      }
+      if (data.scenePlans) currentScenePlans = data.scenePlans;
+      const vw = document.getElementById('visual-warnings');
+      if (data.visualWarnings?.length) {
+        vw.style.display = 'block';
+        vw.textContent = 'Visual Warnings: ' + data.visualWarnings.join(' · ');
+      } else {
+        vw.style.display = 'none';
+      }
+      if (data.scriptValidation) {
+        document.getElementById('q-script').textContent = `Script: ${data.scriptValidation.passed ? 'OK' : 'Review'}`;
+      }
+      if (data.visualValidation) {
+        document.getElementById('q-visual').textContent = `Visuals: ${data.visualValidation.passed ? 'OK' : 'Review'}`;
       }
       scenes = data.scenes;
       renderScenes();
@@ -647,7 +751,15 @@
         }
         const res = await fetch('/api/auto-direct', {
           method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ topic, category: currentCat, durationTarget: Number(document.getElementById('durationTarget').value) })
+          body: JSON.stringify({
+            topic,
+            category: currentCat,
+            contentMode: document.getElementById('contentMode').value,
+            comedyIntensity: Number(document.getElementById('comedyIntensity').value),
+            absurdityLevel: Number(document.getElementById('absurdityLevel').value),
+            scientificRealism: Number(document.getElementById('scientificRealism').value),
+            durationTarget: Number(document.getElementById('durationTarget').value)
+          })
         });
         const data = await res.json();
         if (!res.ok || data.error) throw new Error(data.error || 'Auto-Direct failed');
@@ -679,6 +791,14 @@
         body: JSON.stringify({
           topic: document.getElementById('topic').value,
           category: currentCat,
+          contentMode: document.getElementById('contentMode').value,
+          comedyIntensity: Number(document.getElementById('comedyIntensity').value),
+          absurdityLevel: Number(document.getElementById('absurdityLevel').value),
+          scientificRealism: Number(document.getElementById('scientificRealism').value),
+          voicePersonality: document.getElementById('voicePersonality').value,
+          ctaLine: document.getElementById('ctaLine').value,
+          visualBible: currentVisualBible,
+          scenePlans: currentScenePlans,
           scenes,
           lemoStyle: document.getElementById('lemoStyle').value,
           transition: document.getElementById('transition').value,
