@@ -453,13 +453,15 @@
             </select>
           </div>
           <div>
-            <span class="field-label">Voiceover (Telugu / Indian Accent)</span>
+            <span class="field-label">Primary Brand Narrator (Locked)</span>
             <select id="voice">
-              <option value="piper-venkatesh">Piper Telugu Venkatesh (Local Neural)</option>
-              <option value="te-IN-MohanNeural">Edge-TTS Telugu Male (te-IN-MohanNeural)</option>
-              <option value="te-IN-ShrutiNeural">Edge-TTS Telugu Female (te-IN-ShrutiNeural)</option>
-              <option value="en-IN-PrabhatNeural">Edge-TTS Indian English (en-IN-PrabhatNeural)</option>
+              <option value="satvik" selected>Mithi Tiny — Satvik (Telugu Male, 24 kHz)</option>
+              <option value="te-IN-MohanNeural">Admin Fallback: Edge-TTS Mohan (te-IN)</option>
             </select>
+          </div>
+          <div>
+            <span class="field-label">Sentence Gap (sec)</span>
+            <input id="sentenceGap" type="number" step="0.05" min="0" max="1" value="0.15" />
           </div>
           <div>
             <span class="field-label">Background Sound Bed (-14 LUFS)</span>
@@ -482,6 +484,25 @@
             <span class="field-label">Channel Watermark</span>
             <input id="watermark" value="@manacontentbro" />
           </div>
+        </div>
+
+        <!-- AI Voice Studio (Mithi Tiny · Satvik) -->
+        <div class="info-card" style="margin-top:10px; border-color:var(--border-strong); background:rgba(245,158,11,0.04);">
+          <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+            <strong style="font-size:12px; color:var(--accent);">🎙️ AI Voice Studio — Mithi Tiny</strong>
+            <span id="tts-status-pill" class="pill">Checking TTS...</span>
+          </div>
+          <div style="font-size:11px; color:var(--muted); margin-bottom:8px;">
+            Narrator: <b>Satvik</b> (Male) · Language: <b>Telugu (te)</b> · Native Audio: <b>24 kHz mono</b> · Inference: <b id="tts-device">CPU</b>
+          </div>
+          <textarea id="tts-test-input" rows="2" style="width:100%; margin-bottom:8px;" placeholder="Enter Telugu / Tenglish test line...">ఊహించుకో బ్రో! మనుషులకి నిద్ర అవసరం లేకపోతే ఎలా ఉంటుందో తెలుసా?</textarea>
+          <div class="row" style="gap:8px; margin-bottom:8px;">
+            <button id="btn-tts-server" class="btn btn-secondary" style="flex:1;">⚡ Generate Satvik WAV (Server)</button>
+            <button id="btn-tts-browser" class="btn btn-secondary" style="flex:1;">🌐 Preview ONNX (Browser)</button>
+            <a id="tts-download-wav" class="btn-ghost" style="display:none; padding:8px 10px; text-decoration:none;" download="satvik-preview.wav">⬇️ WAV</a>
+          </div>
+          <div id="tts-stats" style="font-size:11px; color:var(--muted); margin-bottom:6px;"></div>
+          <audio id="tts-preview-player" controls style="width:100%; height:32px; display:none;"></audio>
         </div>
       </div>
 
@@ -640,6 +661,38 @@
       }
     }
 
+    async function generateSceneAudio(idx) {
+      const s = scenes[idx];
+      if (!s) return;
+      const btn = document.getElementById(`aud-${idx}`);
+      if (btn) { btn.disabled = true; btn.textContent = '...'; }
+      try {
+        const res = await apiFetch('/api/tts/generate', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            provider: 'mithi-tiny',
+            language: 'te',
+            voice: 'satvik',
+            text: s.narration_tts || '',
+            tenglish: s.vo || '',
+            gap: Number(document.getElementById('sentenceGap')?.value || 0.15),
+            jobId: 'studio-preview',
+            sceneId: `scene-0${idx + 1}`
+          })
+        });
+        const player = document.getElementById('tts-preview-player');
+        player.src = res.audioUrl + '?t=' + Date.now();
+        player.style.display = 'block';
+        player.play().catch(() => {});
+        document.getElementById('tts-stats').textContent =
+          `Scene ${idx + 1} (${res.voice}): ${res.durationSeconds}s · ${res.sampleRate} Hz · ${res.generationTimeMs}ms${res.cached ? ' (cached)' : ''}`;
+      } catch (e) {
+        alert('TTS failed: ' + e.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔊 Audio'; }
+      }
+    }
+
     function renderScenes() {
       const box = document.getElementById('scenes-list');
       box.innerHTML = scenes.map((s, i) => `
@@ -649,9 +702,11 @@
             <div style="font-size:10px; color:var(--muted); font-weight:700;">${s.purpose || ''}</div>
             <div style="font-size:10px; color:var(--info);">${s.environment || s.theme || ''}</div>
             <button id="regen-${i}" class="btn-ghost" style="padding:3px 6px; font-size:10px; margin-top:4px;" onclick="regenerateSingleScene(${i})">↻ Regen</button>
+            <button id="aud-${i}" class="btn-ghost" style="padding:3px 6px; font-size:10px; margin-top:3px;" onclick="generateSceneAudio(${i})">🔊 Audio</button>
           </div>
           <div style="display:flex; flex-direction:column; gap:6px;">
             <textarea oninput="scenes[${i}].vo=this.value" placeholder="Tenglish Voiceover">${s.vo}</textarea>
+            <input value="${(s.narration_tts || '').replace(/"/g, '&quot;')}" oninput="scenes[${i}].narration_tts=this.value" placeholder="Telugu Unicode TTS (Satvik)" />
             <input value="${(s.cap || '').replace(/"/g, '&quot;')}" oninput="scenes[${i}].cap=this.value" placeholder="Tenglish Lower-Third Caption" />
           </div>
         </div>
@@ -833,6 +888,7 @@
             absurdityLevel: Number(document.getElementById('absurdityLevel').value),
             scientificRealism: Number(document.getElementById('scientificRealism').value),
             voicePersonality: document.getElementById('voicePersonality').value,
+            sentenceGap: Number(document.getElementById('sentenceGap')?.value || 0.15),
             ctaLine: document.getElementById('ctaLine').value,
             visualBible: currentVisualBible,
             scenePlans: currentScenePlans,
@@ -947,7 +1003,81 @@
       if (show) fetch('/api/gateway/status').then(r => r.json()).then(renderGatewayStatus).catch(() => {});
     }
 
+    async function checkTtsHealth() {
+      try {
+        const h = await apiFetch('/api/tts/health');
+        const pill = document.getElementById('tts-status-pill');
+        if (pill) {
+          pill.textContent = h.ready ? 'Mithi Ready (Satvik)' : 'Server TTS Offline (Use Browser ONNX)';
+          pill.style.color = h.ready ? 'var(--good)' : 'var(--muted)';
+        }
+        if (h.device) document.getElementById('tts-device').textContent = String(h.device).toUpperCase();
+      } catch {}
+    }
+
+    document.getElementById('btn-tts-server').onclick = async () => {
+      const btn = document.getElementById('btn-tts-server');
+      const stats = document.getElementById('tts-stats');
+      btn.disabled = true;
+      stats.textContent = 'Synthesizing Satvik 24 kHz WAV on server...';
+      try {
+        const res = await apiFetch('/api/tts/generate', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({
+            provider: 'mithi-tiny',
+            language: 'te',
+            voice: 'satvik',
+            text: document.getElementById('tts-test-input').value,
+            gap: Number(document.getElementById('sentenceGap').value || 0.15),
+            jobId: 'studio-preview',
+            sceneId: 'test-line'
+          })
+        });
+        const player = document.getElementById('tts-preview-player');
+        player.src = res.audioUrl + '?t=' + Date.now();
+        player.style.display = 'block';
+        player.play().catch(() => {});
+        const dl = document.getElementById('tts-download-wav');
+        dl.href = res.audioUrl;
+        dl.style.display = 'inline-flex';
+        stats.textContent = `Satvik (${res.sampleRate} Hz): ${res.durationSeconds}s · ${res.generationTimeMs}ms${res.cached ? ' (cached)' : ''}`;
+      } catch (e) {
+        stats.innerHTML = `<span style="color:var(--danger);">${e.message}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    let browserTts = null;
+    document.getElementById('btn-tts-browser').onclick = async () => {
+      const btn = document.getElementById('btn-tts-browser');
+      const stats = document.getElementById('tts-stats');
+      btn.disabled = true;
+      try {
+        if (!browserTts) {
+          const mod = await import('/js/tts-client.js');
+          browserTts = new mod.MithiBrowserTTS({ modelBaseUrl: '/models/mithi-tiny/', workerUrl: '/js/mithi/worker.mjs' });
+        }
+        const res = await browserTts.synthesizeSatvik(document.getElementById('tts-test-input').value, {
+          onProgress: (p) => { stats.textContent = `${p.stage || 'Loading ONNX'} (${p.percent}%)`; }
+        });
+        const player = document.getElementById('tts-preview-player');
+        player.src = res.url;
+        player.style.display = 'block';
+        player.play().catch(() => {});
+        const dl = document.getElementById('tts-download-wav');
+        dl.href = res.url;
+        dl.style.display = 'inline-flex';
+        stats.textContent = `Browser ONNX Satvik (24 kHz): ${res.durationSeconds}s · ${res.generationTimeMs}ms`;
+      } catch (e) {
+        stats.innerHTML = `<span style="color:var(--danger);">Browser ONNX error: ${e.message}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
     checkHealth();
+    checkTtsHealth();
     connectGatewayStream();
     loadStyles().then(() => document.getElementById('btn-pick').click());
     loadGallery(true);

@@ -120,7 +120,8 @@ export function editCutAgent(category) {
  */
 export function soundDesignAgent(topic, category) {
   const low = (topic || '').toLowerCase();
-  const voice = 'piper-venkatesh';
+  const voice = 'satvik';
+  const ttsProvider = 'mithi-tiny';
 
   let sound = 'tanpura';
   let sfx = 'whoosh-impact';
@@ -140,10 +141,11 @@ export function soundDesignAgent(topic, category) {
   }
 
   return {
+    provider: ttsProvider,
     voice,
     sound,
     sfx,
-    reason: `Voice "${voice}" + BGM "${sound}" + Librosa SFX "${sfx}" (auto-ducked -14 LUFS)`
+    reason: `Voice "${voice}" (${ttsProvider}, 24kHz Telugu Male) + BGM "${sound}" + Librosa SFX "${sfx}" (auto-ducked -14 LUFS)`
   };
 }
 
@@ -212,6 +214,8 @@ export async function runAgentPipeline({
       purpose: s.comedicPurpose || s.purpose,
       setupOrPayoff: s.setupOrPayoff || 'escalation',
       vo: s.narrationTenglish,
+      narration_tts: s.narration_tts || '',
+      delivery_intent: s.delivery_intent || 'storyteller',
       cap: s.captionTenglish,
       storyEvent: s.storyEvent,
       characterActions: s.characterActions || [],
@@ -293,6 +297,8 @@ export async function runAgentPipeline({
       setupOrPayoff: sc.setupOrPayoff || '',
       theme: sp.environmentId || vs.environment || 'street_chaos',
       vo: sc.vo,
+      narration_tts: sc.narration_tts || '',
+      delivery_intent: sc.delivery_intent || 'storyteller',
       cap: sc.cap,
       storyEvent: sc.storyEvent || sc.informationDelivered || '',
       characterActions: sp.characters || sc.characterActions || [],

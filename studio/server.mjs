@@ -37,6 +37,7 @@ import { runProductionPipeline, getJob, cancelJob, createProductionRecord } from
 import { buildTopicAwareHtml } from './scene_renderer.mjs';
 import { getGeminiGateway } from './gemini_gateway.mjs';
 import { geminiRegenerateScene } from './gemini.mjs';
+import { generateVoice, getTtsHealth } from './tts/tts-gateway.mjs';
 
 const PORT = Number(process.env.PORT || 3456);
 
@@ -521,6 +522,26 @@ async function _handleRequestInner(req, res) {
     return fs.createReadStream(path.join(PUBLIC_DIR, 'index.html')).pipe(res);
   }
 
+  if (req.method === 'GET' && url.pathname.startsWith('/js/')) {
+    const rel = url.pathname.replace(/^\/js\//, '').replace(/\.\./g, '');
+    const fp = path.join(PUBLIC_DIR, 'js', rel);
+    if (!fs.existsSync(fp)) { res.writeHead(404); return res.end('Not found'); }
+    const ct = fp.endsWith('.mjs') || fp.endsWith('.js') ? 'application/javascript; charset=utf-8'
+      : fp.endsWith('.wasm') ? 'application/wasm'
+      : 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': ct, 'Access-Control-Allow-Origin': '*' });
+    return fs.createReadStream(fp).pipe(res);
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/models/mithi-tiny/onnx/')) {
+    const rel = url.pathname.replace(/^\/models\/mithi-tiny\/onnx\//, '').replace(/\.\./g, '');
+    const fp = path.join(PROJECT_ROOT, 'models', 'mithi-tiny', 'onnx', rel);
+    if (!fs.existsSync(fp)) { res.writeHead(404); return res.end('Not found'); }
+    const ct = fp.endsWith('.json') ? 'application/json; charset=utf-8' : 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': ct, 'Access-Control-Allow-Origin': '*' });
+    return fs.createReadStream(fp).pipe(res);
+  }
+
   if (req.method === 'GET' && url.pathname.startsWith('/pixelfx/')) {
     const rel = url.pathname.replace(/^\/pixelfx\//, '').replace(/\.\./g, '');
     const fp = path.join(PIXELFX_SRC_DIR, rel);
@@ -613,9 +634,13 @@ async function _handleRequestInner(req, res) {
 
   if (req.method === 'GET' && url.pathname.startsWith('/out/')) {
     if (IS_SERVERLESS && workerUrl) return proxyToWorker(url.pathname, 'GET');
-    const filePath = path.join(OUT_DIR, path.basename(url.pathname));
-    if (!fs.existsSync(filePath)) { res.writeHead(404); return res.end('Not found'); }
+    const rel = path.normalize(url.pathname.replace(/^\/out\//, '')).replace(/^(\.\.(\/|\\|$))+/, '');
+    const filePath = path.resolve(OUT_DIR, rel);
+    if (!filePath.startsWith(path.resolve(OUT_DIR)) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404); return res.end('Not found');
+    }
     const stat = fs.statSync(filePath);
+    const ct = filePath.endsWith('.wav') ? 'audio/wav' : filePath.endsWith('.json') ? 'application/json' : 'video/mp4';
     const range = req.headers.range;
     if (range) {
       const [s, e] = range.replace(/bytes=/, '').split('-');
@@ -625,11 +650,11 @@ async function _handleRequestInner(req, res) {
         'Content-Range': `bytes ${start}-${end}/${stat.size}`,
         'Accept-Ranges': 'bytes',
         'Content-Length': end - start + 1,
-        'Content-Type': 'video/mp4'
+        'Content-Type': ct
       });
       return fs.createReadStream(filePath, { start, end }).pipe(res);
     }
-    res.writeHead(200, { 'Content-Length': stat.size, 'Content-Type': 'video/mp4' });
+    res.writeHead(200, { 'Content-Length': stat.size, 'Content-Type': ct });
     return fs.createReadStream(filePath).pipe(res);
   }
 
@@ -809,6 +834,55 @@ async function _handleRequestInner(req, res) {
       });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ ...plan, research, factCheck }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: e.message }));
+    }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/tts/health') {
+    if (IS_SERVERLESS && workerUrl) return proxyToWorker('/api/tts/health', 'GET');
+    const st = await getTtsHealth();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(st));
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tts/generate') {
+    try {
+      const body = await readJson(req);
+      if (IS_SERVERLESS && workerUrl) return proxyToWorker('/api/tts/generate', 'POST', body);
+      if (IS_SERVERLESS) {
+        res.writeHead(501, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({
+          error: 'Server TTS requires Mithi Tiny worker (use Browser ONNX Preview or set RENDER_WORKER_URL).'
+        }));
+      }
+      const safeJob = String(body.jobId || 'preview').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'preview';
+      const safeScene = String(body.sceneId || 'scene-01').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'scene-01';
+      const outPath = path.join(OUT_DIR, safeJob, 'voiceovers', `${safeScene}.wav`);
+      const ttsRes = await generateVoice({
+        provider: 'mithi-tiny',
+        language: 'te',
+        voice: 'satvik',
+        text: body.text || '',
+        tenglish: body.tenglish || '',
+        gap: Number(body.gap ?? 0.15),
+        jobId: safeJob,
+        sceneId: safeScene,
+        outputPath: outPath
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({
+        success: true,
+        provider: ttsRes.provider,
+        voice: ttsRes.voice,
+        language: ttsRes.language,
+        audioUrl: `/out/${safeJob}/voiceovers/${safeScene}.wav`,
+        durationSeconds: ttsRes.durationSeconds,
+        sampleRate: ttsRes.sampleRate,
+        generationTimeMs: ttsRes.generationTimeMs,
+        cached: Boolean(ttsRes.cached)
+      }));
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: e.message }));

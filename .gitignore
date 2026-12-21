@@ -22,6 +22,9 @@ pixelfx/
 librosa/
 react-three-rapier/
 reel-ui-studio/
+models/
+studio/public/js/mithi/vendor/
+studio/public/js/mithi/*.zip
 
 # Generated videos, temp frames, audio, reference media & runtime DBs
 out/

@@ -12,6 +12,7 @@ import { isFictionalMode } from './story_quality.mjs';
 import { buildTopicAwareVisualStoryboard } from './visual_director.mjs';
 import { normalizeTenglishForTTS } from './tenglish_normalizer.mjs';
 import { buildWordAlignments } from './voice_alignment.mjs';
+import { generateVoice } from './tts/tts-gateway.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -89,7 +90,7 @@ export function createProductionRecord(jobId) {
     factCheck: { verifiedClaims: [], mythologyClaims: [], uncertainClaims: [], approvedClaims: [], passed: false },
     storyboard: { scenes: [] },
     visual: { lemoStyle: 'shadow-puppet', pixelfx: 'weather/fireflies', transition: 'zoom-punch', watermark: '@manacontentbro', visualBible: {} },
-    audio: { voice: 'piper-venkatesh', sound: 'tanpura', sfx: 'whoosh-impact' },
+    audio: { provider: 'mithi-tiny', voice: 'satvik', language: 'te', sound: 'tanpura', sfx: 'whoosh-impact' },
     timeline: { totalDuration: 0, starts: [], ends: [], fps: 30, totalFrames: 0 },
     render: { htmlUrl: '', outPath: '' },
     qualityCheck: { passed: false, checks: [], failedChecks: [] },
@@ -171,7 +172,9 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
         visualBible: payload.visualBible || vStory.visualBible
       };
       prod.audio = {
-        voice: 'piper-venkatesh',
+        provider: 'mithi-tiny',
+        voice: 'satvik',
+        language: 'te',
         sound: payload.sound || 'cat-walk',
         sfx: payload.sfx || 'whoosh-impact'
       };
@@ -225,7 +228,9 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
         visualBible: plan.visualBible
       };
       prod.audio = {
-        voice: 'piper-venkatesh',
+        provider: 'mithi-tiny',
+        voice: 'satvik',
+        language: 'te',
         sound: payload.sound || plan.sound,
         sfx: payload.sfx || plan.sfx
       };
@@ -233,46 +238,35 @@ export async function runProductionPipeline({ jobId, payload, topicBank, buildHt
     }
     checkCancelled();
 
-    // STAGE 4: VOICEOVER GENERATION & MASTER TIMELINE
+    // STAGE 4: MITHI TINY (SATVIK) VOICEOVER GENERATION & MASTER TIMELINE
     prod.status = 'generating_audio';
-    log(`Generating Telugu voiceover (${prod.audio.voice}) for ${scenes.length} scenes...`);
+    const jobOutDir = path.join(OUT_DIR, jobId);
+    const voOutDir = path.join(jobOutDir, 'voiceovers');
+    fs.mkdirSync(voOutDir, { recursive: true });
+    fs.writeFileSync(path.join(jobOutDir, 'storyboard.json'), JSON.stringify(prod.storyboard, null, 2));
+
+    log(`Generating Telugu male voiceover (Mithi Tiny · satvik, 24kHz) for ${scenes.length} scenes...`);
     const durs = [];
     const voFiles = [];
-    const isPiper = prod.audio.voice === 'piper-venkatesh';
-    const piperModel = path.join(STUDIO_DIR, 'voices', 'te_IN-venkatesh-medium.onnx');
-    const ext = isPiper ? 'wav' : 'mp3';
+    const ext = 'wav';
 
     for (let i = 0; i < scenes.length; i++) {
       checkCancelled();
-      const voPath = path.join(jobDir, `vo-${i}.${ext}`);
-      const norm = normalizeTenglishForTTS(scenes[i].vo || '', {
-        personality: payload.voicePersonality || 'storyteller',
-        voice: prod.audio.voice
+      const sceneId = `scene-0${i + 1}`;
+      const voPath = path.join(voOutDir, `${sceneId}.wav`);
+      const ttsRes = await generateVoice({
+        provider: 'mithi-tiny',
+        language: 'te',
+        voice: 'satvik',
+        text: scenes[i].narration_tts || '',
+        tenglish: scenes[i].vo || '',
+        gap: Number(payload.sentenceGap ?? 0.15),
+        jobId,
+        sceneId,
+        outputPath: voPath
       });
-      if (isPiper) {
-        await execFileAsync('python', [
-          path.join(STUDIO_DIR, 'synth_piper.py'),
-          '--model', piperModel,
-          '--text', norm.ttsText,
-          '--out', voPath
-        ]);
-      } else {
-        await execFileAsync('edge-tts', [
-          '--voice', prod.audio.voice,
-          `--rate=${norm.rate}`,
-          `--pitch=${norm.pitch}`,
-          '--text', norm.ttsText,
-          '--write-media', voPath
-        ]);
-      }
-      const { stdout } = await execFileAsync('ffprobe', [
-        '-v', 'error',
-        '-show_entries', 'format=duration',
-        '-of', 'default=noprint_wrappers=1:nokey=1',
-        voPath
-      ]);
-      durs.push(parseFloat(stdout.trim()));
-      voFiles.push(voPath);
+      durs.push(ttsRes.durationSeconds);
+      voFiles.push(ttsRes.outputPath);
     }
 
     const totalVo = durs.reduce((a, b) => a + b, 0);

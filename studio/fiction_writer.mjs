@@ -43,8 +43,12 @@ STRICT RULES:
    - Scene 4: Unexpected logical consequence (following the world rules)
    - Scene 5: Surprising fictional twist
    - Scene 6: Memorable comedy payoff
-3. Add a short, topic-relevant Tenglish follow CTA mentioning "@manacontentbro" in "ctaLine" (placed after the final punchline).
-4. Target ~${dur} seconds total (~${Math.round(dur * 2.1)} words across 6 scenes).`;
+3. Maintain TWO synchronized narration fields for every scene:
+   - "narrationTenglish": visible captions & storyboard (natural conversational Tenglish, ZERO Telugu Unicode).
+   - "narration_tts": pronunciation-optimized casual Andhra Telugu Unicode for Satvik TTS (use Telugu script for loanwords like బ్రో, ఆఫీస్, ఫోన్, బాస్, ఫాలో, గ్రావిటీ, సెకండ్ so Telugu TTS pronounces them cleanly; avoid textbook Telugu).
+   - "delivery_intent": brief tone guide (e.g. "excited curiosity", "panicked reaction", "sarcastic punchline").
+4. Add a short, topic-relevant Tenglish follow CTA in "ctaLine" AND its Telugu TTS equivalent in "ctaTts" (mentioning "@manacontentbro" / "మన కంటెంట్ బ్రో").
+5. Target ~${dur} seconds total (~${Math.round(dur * 2.1)} words across 6 scenes).`;
 
   const prompt = `Topic: "${topic}"
 Content Mode: ${contentMode} (Comedy=${comedyIntensity}/5, Absurdity=${absurdityLevel}/5, Realism=${scientificRealism}/5)
@@ -60,13 +64,18 @@ Return ONLY valid JSON:
   "worldRuleSet": ${JSON.stringify(concept?.worldRuleSet || [])},
   "characters": ${JSON.stringify(concept?.characters || [])},
   "ctaLine": "Short topic-relevant Tenglish CTA mentioning @manacontentbro",
+  "ctaTts": "Same CTA in natural Andhra Telugu Unicode mentioning మన కంటెంట్ బ్రో",
   "scenes": [
     {
       "sceneNumber": 1,
       "comedicPurpose": "Absurd hypothetical premise",
       "setupOrPayoff": "setup|escalation|twist|payoff",
       "narrationTenglish": "",
+      "narration_tts": "",
       "captionTenglish": "",
+      "delivery_intent": "excited curiosity",
+      "voice": "satvik",
+      "language": "te",
       "storyEvent": "",
       "characterActions": [{ "characterId": "char_1", "action": "walk|run|jump|chase|fall|fly|float|point|talk|laugh|cry|panic|shock|sit|turn|look_around|react|interact", "expression": "happy|shocked|panicked|smug|angry|sad" }],
       "visualBeat": "",

@@ -1,0 +1,60 @@
+services:
+  mithi-tts:
+    build:
+      context: .
+      dockerfile: services/mithi-tts/Dockerfile
+    container_name: manacontentbro-mithi-tts
+    restart: unless-stopped
+    environment:
+      - TTS_MODEL_DIR=/models/mithi-tiny
+      - TTS_DEVICE=${TTS_DEVICE:-cpu}
+      - TTS_THREADS=${TTS_THREADS:-2}
+      - TTS_CONCURRENCY=${TTS_CONCURRENCY:-1}
+      - TTS_VOICE=satvik
+      - TTS_LANGUAGE=te
+      - TTS_API_KEY=${TTS_API_KEY:-change-me-in-prod}
+    volumes:
+      - ./models:/models:ro
+    networks:
+      - internal
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2500M
+
+  reel-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: manacontentbro-reel-worker
+    restart: unless-stopped
+    depends_on:
+      mithi-tts:
+        condition: service_healthy
+    ports:
+      - "3456:3456"
+    env_file:
+      - .env
+    environment:
+      - PORT=3456
+      - MITHI_TTS_URL=http://mithi-tts:8001
+      - TTS_PROVIDER=mithi-tiny
+      - TTS_VOICE=satvik
+      - TTS_LANGUAGE=te
+      - TTS_AUTO_FALLBACK=false
+    volumes:
+      - ./out:/app/out
+      - ./studio/data:/app/studio/data
+      - ./models:/app/models:ro
+    networks:
+      - internal
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4000M
+
+networks:
+  internal:
+    driver: bridge
